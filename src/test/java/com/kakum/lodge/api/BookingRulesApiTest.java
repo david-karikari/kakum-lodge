@@ -1,0 +1,112 @@
+package com.kakum.lodge.api;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+import static com.kakum.lodge.support.BookingJson.booking;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+/** Overlap, capacity and cabin-deletion rules over HTTP. Seed booking 1: cabin 2, 2026-12-20..23. */
+@SpringBootTest
+@AutoConfigureMockMvc
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
+class BookingRulesApiTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    private static MockHttpServletRequestBuilder postBooking(String body) {
+        return post("/api/bookings").contentType(MediaType.APPLICATION_JSON).content(body);
+    }
+
+    private static MockHttpServletRequestBuilder putBooking(long id, String body) {
+        return put("/api/bookings/" + id).contentType(MediaType.APPLICATION_JSON).content(body);
+    }
+
+    @Test
+    void overlappingBookingIsRejectedWith409InTheApiErrorShapeWithoutTheOtherGuestsDetails() throws Exception {
+        mockMvc.perform(postBooking(booking(2, "2026-12-21", "2026-12-22", 2)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.error").value("Conflict"))
+                .andExpect(jsonPath("$.message").value("Cabin 2 is already booked from 2026-12-20 to 2026-12-23"))
+                .andExpect(jsonPath("$.timestamp").exists())
+                .andExpect(jsonPath("$.fields").isEmpty())
+                .andExpect(content().string(not(containsString("Efua"))))
+                .andExpect(content().string(not(containsString("0246677889"))));
+
+        mockMvc.perform(get("/api/bookings").param("cabinId", "2"))
+                .andExpect(jsonPath("$.length()").value(1));
+    }
+
+    @Test
+    void backToBackBookingsAreAccepted() throws Exception {
+        mockMvc.perform(postBooking(booking(2, "2026-12-17", "2026-12-20", 2))).andExpect(status().isCreated());
+        mockMvc.perform(postBooking(booking(2, "2026-12-23", "2026-12-26", 2))).andExpect(status().isCreated());
+        mockMvc.perform(get("/api/bookings").param("cabinId", "2")).andExpect(jsonPath("$.length()").value(3));
+    }
+
+    @Test
+    void updateOntoAnotherBookingIs409AndTheBookingIsUnchanged() throws Exception {
+        mockMvc.perform(putBooking(2, booking(2, "2026-12-22", "2026-12-24", 2)))
+                .andExpect(status().isConflict());
+
+        mockMvc.perform(get("/api/bookings/2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cabinId").value(1))
+                .andExpect(jsonPath("$.checkIn").value("2026-12-27"))
+                .andExpect(jsonPath("$.guestName").value("Kwame Owusu"));
+    }
+
+    @Test
+    void updateWithinItsOwnDatesDoesNotConflictWithItself() throws Exception {
+        mockMvc.perform(putBooking(1, booking(2, "2026-12-21", "2026-12-23", 3, "Efua Sarpong", "0246677889")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.checkIn").value("2026-12-21"));
+    }
+
+    @Test
+    void cancellingABookingFreesItsNights() throws Exception {
+        mockMvc.perform(delete("/api/bookings/1")).andExpect(status().isNoContent());
+        mockMvc.perform(postBooking(booking(2, "2026-12-20", "2026-12-23", 2))).andExpect(status().isCreated());
+    }
+
+    @Test
+    void tooManyGuestsIs400WithAFieldError() throws Exception {
+        mockMvc.perform(postBooking(booking(1, "2027-03-01", "2027-03-02", 20)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fields.guests").value("must not exceed the cabin's capacity of 2"));
+    }
+
+    @Test
+    void existingErrorPrecedenceIsKept() throws Exception {
+        // Unknown cabin is still 404 even though the dates are also invalid and guests exceed any cabin.
+        mockMvc.perform(postBooking(booking(99, "2027-01-08", "2027-01-08", 50))).andExpect(status().isNotFound());
+        // Invalid dates are still 400 before overlap is considered.
+        mockMvc.perform(postBooking(booking(2, "2026-12-22", "2026-12-21", 1)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Check-out must be after check-in"));
+        // Unknown booking on update is still 404.
+        mockMvc.perform(putBooking(999, booking(3, "2027-01-08", "2027-01-11", 2))).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void aCabinWithActiveBookingsCannotBeDeleted() throws Exception {
+        mockMvc.perform(delete("/api/cabins/2"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("Cabin 2 has active bookings and cannot be deleted"));
+        mockMvc.perform(get("/api/cabins/2")).andExpect(status().isOk());
+
+        mockMvc.perform(delete("/api/bookings/1")).andExpect(status().isNoContent());
+        mockMvc.perform(delete("/api/cabins/2")).andExpect(status().isNoContent());
+    }
+}
