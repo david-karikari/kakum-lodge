@@ -58,7 +58,7 @@ All under `src/main/java/com/kakum/lodge/`.
 | `repository/BookingHistoryRepository` | `append` (atomic, immutable per-booking list, global increasing `eventId`) and `findByBookingId`. No update or delete. |
 | `service/CabinService` | Cabin CRUD. `update` takes the cabin lock (rate changes coordinate with pricing) and returns 409 if `sleeps` would drop below an existing booking's guests; `delete` returns 409 while the cabin has active bookings. |
 | `service/AvailabilityService` | `findAvailable(in, out, guests)`: the same date checks as a booking (`BookingService.checkStayDates`), then the cabins that sleep enough guests and have no overlapping booking, priced with `BookingPriceCalculator`, cheapest first. Read-only and lock-free (a snapshot). |
-| `web/GlobalExceptionHandler` | Maps the three business exceptions, Bean Validation, malformed JSON, path/query type errors and missing query parameters to `ApiError`. 405/415 keep Spring's default body. |
+| `web/GlobalExceptionHandler` | Maps the three business exceptions, Bean Validation, malformed JSON, path/query type errors and missing query parameters to `ApiError`, and also 405 (with `Allow`), 415 (with `Accept`), unknown URLs (404) and unexpected exceptions (generic 500, logged with the stack trace). |
 
 ## 5. API endpoints
 
@@ -86,12 +86,13 @@ All under `src/main/java/com/kakum/lodge/`.
 | Overlap | Stays are `[checkIn, checkOut)`. Overlap iff `a.checkIn < b.checkOut && b.checkIn < a.checkOut`. Back-to-back stays are allowed. An overlap is 409, and a rejected update leaves the booking unchanged. |
 | Dates | `checkOut` must be after `checkIn` (400), and the stay may be at most 365 nights (400, `fields.checkOut`). Past dates are accepted (deferred, see §9). |
 | Capacity | `guests` ≥ 1 (Bean Validation) and ≤ the cabin's `sleeps` (400, `fields.guests`). |
+| Input limits | `guestName` and cabin `name` at most 100 characters, `phone` at most 30, `nightlyRate` at most 2 decimal places (400, field named). |
 | Idempotency | Optional `Idempotency-Key` (1–255 characters, not blank, otherwise 400). The same key and an equal body replay the original 201. The same key with a different body is 409. Failures don't use up the key. Keys are remembered for `lodge.idempotency.ttl`. |
 | Pricing | `totalPrice` = the sum of the nightly rate for each night, fixed when the booking is made. A cabin rate change doesn't alter existing bookings. An update re-prices only when the cabin or dates change. |
 | History | CREATED / UPDATED / CANCELLED events with before/after snapshots and a UTC timestamp, oldest first. They stay available after cancellation. Seeded bookings start with empty history. Failed or replayed requests record nothing. |
 | Cabins | A cabin with active bookings can't be deleted (409). Its `sleeps` can't be lowered below the guests of an existing booking (409), so stored bookings always satisfy the capacity rule. |
 | Availability | `GET /api/cabins/available` lists cabins with `sleeps` ≥ `guests` (default 1) and no booking overlapping the stay, cheapest first, each with `nights` and the `totalPrice` a booking would get now. A snapshot: booking a listed cabin can still return 409 if someone else got there first. |
-| Errors | `ApiError {timestamp, status, error, message, fields}`. Conflict messages name the cabin and dates, never another guest's details. |
+| Errors | Every error, including 405, 415, unknown URLs and unexpected 500s, uses `ApiError {timestamp, status, error, message, fields}`. A 500 never includes internal details. Conflict messages name the cabin and dates, never another guest's details. |
 
 ## 7. Configuration
 
@@ -107,7 +108,7 @@ Constants in code: `BookingService.MAX_NIGHTS = 365`, `BookingService.MAX_LOCK_A
 
 ```bash
 ./mvnw spring-boot:run      # http://localhost:8080, Swagger UI at /swagger-ui.html
-./mvnw test                 # 144 tests
+./mvnw test                 # 151 tests
 ```
 
 These need JDK 21 in `JAVA_HOME`. On Windows, use `mvnw.cmd`. Details, single-test commands and example requests are in [TESTING_GUIDE.md](TESTING_GUIDE.md).
@@ -119,10 +120,9 @@ These need JDK 21 in `JAVA_HOME`. On Windows, use `mvnw.cmd`. Details, single-te
 - **Not transactional.** A booking write and its history event are kept consistent under the cabin lock, with best-effort undo. Because reads take no lock, a reader can briefly see a change that is then undone.
 - **No authentication or authorisation.** Any caller can read every booking and its history, including guest names and phone numbers. Ids are sequential.
 - **Personal data retention.** History keeps name and phone in every snapshot for the life of the process. The idempotency registry keeps them for the TTL.
-- **No length limits on `guestName` or `phone`** beyond "not blank".
 - **Past check-in dates are accepted.** This is deferred (Q-9), because the unchangeable original test books fixed January 2027 dates.
 - **Stays longer than 365 nights** must be split.
-- **No application logging.** A 409 caused by lock-retry exhaustion is not logged. Unhandled exceptions are logged by Spring.
+- **Minimal logging.** Only unexpected exceptions are logged (ERROR, with stack trace). A 409 caused by lock-retry exhaustion is not logged.
 - **Scale.** `findByCabinId` sorts all bookings, and each keyed POST scans the idempotency registry for expired keys. Both are fine for a lodge, but would need indexes at large volume.
 
 ## 10. Future improvements
@@ -131,18 +131,18 @@ In rough order of value:
 
 1. **Persistence**: a database with a unique/exclusion constraint or row locks per cabin. This replaces the JVM locks and makes history and keys durable and multi-instance safe. Store idempotency keys in the same transaction as the booking.
 2. **Authentication and authorisation** for the front desk, and restricted access to history.
-3. **Input limits**: `@Size` on `guestName` and `phone`. This changes the request contract, so it needs approval.
-4. **Personal data policy**: retention or masking of history snapshots.
-5. **Reject past check-in dates**, once the original test can use dates controlled by the injected `Clock`.
-6. **Seasonal pricing**: implement `BookingPriceCalculator.nightlyRateFor` from a rate table.
-7. **Operational logging and metrics** for conflicts, retry exhaustion and compensation, without personal data or keys.
-8. **Performance**, only if volume grows: a per-cabin booking index and amortised idempotency eviction.
+3. **Personal data policy**: retention or masking of history snapshots.
+4. **Reject past check-in dates**, once the original test can use dates controlled by the injected `Clock`.
+5. **Seasonal pricing**: implement `BookingPriceCalculator.nightlyRateFor` from a rate table.
+6. **Operational logging and metrics** for conflicts, retry exhaustion and compensation, without personal data or keys.
+7. **Performance**, only if volume grows: a per-cabin booking index and amortised idempotency eviction.
 
 ## 11. Repository notes
 
 - Branch `main` is the submission branch. The history starts with a baseline commit (`7faa23c`), followed by one focused commit per change.
 - Generated output (`target/`) and IDE folders (`.idea/`, `.vscode/`) are git-ignored.
-- `docs/` holds the phase reports:
-  - [EXISTING_SYSTEM_ASSESSMENT.md](EXISTING_SYSTEM_ASSESSMENT.md) (Phase 0)
-  - [API_DESIGN.md](API_DESIGN.md) (Phase 1 design and approved decisions, with appendices on later changes)
-  - [IMPLEMENTATION_DECISIONS.md](IMPLEMENTATION_DECISIONS.md), [TESTING_GUIDE.md](TESTING_GUIDE.md) (Phase 4)
+- `docs/` holds:
+  - [IMPLEMENTATION_DECISIONS.md](IMPLEMENTATION_DECISIONS.md): every design decision, starting with a one-page summary
+  - [TESTING_GUIDE.md](TESTING_GUIDE.md): how to run and read the tests, and what they do not cover
+  - [API_DESIGN.md](API_DESIGN.md): the original design and approved decisions, with appendices on later changes
+  - [EXISTING_SYSTEM_ASSESSMENT.md](EXISTING_SYSTEM_ASSESSMENT.md): the review of the starter project

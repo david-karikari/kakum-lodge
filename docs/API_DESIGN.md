@@ -687,15 +687,17 @@ Phase 2 followed the Phase 2 brief where it refined this design:
 | Cabin rate update | No lock | Takes the cabin lock, like booking writes |
 | History append failure | Not specified | The write is reverted and the error propagates (best-effort compensation, not a transaction) |
 
-## Appendix — Later changes (Phase 3, Phase 4, final acceptance audit, improvement)
+## Appendix — Later changes (Phase 3, Phase 4, reviews, improvement)
 
 | Topic | This design (Phase 1) | As implemented | Source |
 | --- | --- | --- | --- |
-| Maximum stay | Not specified | At most 365 nights; longer → `400`, `fields.checkOut`, checked before any lock | Phase 3 (DEF-1) |
-| Idempotency TTL | 24 h, configurable | Non-positive `lodge.idempotency.ttl` fails at startup | Phase 3 (DEF-2) |
-| OpenAPI statuses | Listed per endpoint | Every 400/409 the code can return is annotated | Phase 3 (DEF-3) |
+| Maximum stay | Not specified | At most 365 nights; longer → `400`, `fields.checkOut`, checked before any lock | Phase 3 review |
+| Idempotency TTL | 24 h, configurable | Non-positive `lodge.idempotency.ttl` fails at startup | Phase 3 review |
+| OpenAPI statuses | Listed per endpoint | Every 400/409 the code can return is annotated | Phase 3 review |
 | Maven wrapper (Q-12) | Optional | Added (`mvnw`, `mvnw.cmd`) | Phase 4 |
 | Cabin capacity reduction | Not specified | `PUT /api/cabins/{id}` returns `409` if `sleeps` would drop below the guests of an existing booking | Final acceptance audit (AUD-1) |
+| Framework error bodies | `ApiError` for 405, 415, unknown path, 500 | Implemented as designed (Phase 2 had deferred it): 405 keeps `Allow`, 415 keeps `Accept`, 500 is generic and logged | Marking review |
+| Input limits | Not in scope | `guestName` and cabin `name` ≤ 100 characters, `phone` ≤ 30, `nightlyRate` at most 2 decimals; violations are `400` with the field named | Marking review |
 | Availability search | Not in scope | New `GET /api/cabins/available?checkIn=&checkOut=&guests=`: free cabins with a price quote; missing query parameters return `ApiError` | Improvement beyond the brief |
 
 Details and reasons are in `docs/IMPLEMENTATION_DECISIONS.md`.

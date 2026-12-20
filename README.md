@@ -24,12 +24,14 @@ On top of the starter project it adds the lab's booking rules, without changing 
   `BigDecimal`). A rate change doesn't alter existing bookings. An update re-prices only if its cabin or dates
   change. Seasonal pricing needs a change to one method (`BookingPriceCalculator.nightlyRateFor`).
 - **Validation.** Guests may not exceed the cabin's `sleeps` (`400`). A stay may be at most 365 nights (`400`).
+  Guest and cabin names are at most 100 characters, phone numbers at most 30, and nightly rates whole cents (`400`).
   A cabin with active bookings can't be deleted (`409`), and its `sleeps` can't drop below the guests of an
   existing booking (`409`).
 - **Concurrency.** Writes are coordinated with one lock per cabin, taken in a fixed order, so concurrent
   requests can't double-book a cabin and different cabins are booked in parallel.
-- **Consistent errors.** Every `400`/`404`/`409` uses the `ApiError` body
-  (`timestamp, status, error, message, fields`).
+- **Consistent errors.** Every error uses the `ApiError` body (`timestamp, status, error, message, fields`):
+  `400`/`404`/`409`, and also `405` (with `Allow`), `415` (with `Accept`), unknown URLs and unexpected `500`s,
+  which never expose internal details.
 - **Availability search (improvement beyond the brief).** `GET /api/cabins/available?checkIn=&checkOut=&guests=`
   lists the cabins that are free and big enough for a stay, cheapest first, each with the price the booking
   would get. See [Improvement beyond the brief](#improvement-beyond-the-brief).
@@ -41,7 +43,7 @@ The included Maven wrapper downloads Maven 3.10.1 on first use, so only JDK 21 (
 
 ```bash
 ./mvnw spring-boot:run      # starts the API on http://localhost:8080   (Windows: mvnw.cmd spring-boot:run)
-./mvnw test                 # runs all 144 tests                         (Windows: mvnw.cmd test)
+./mvnw test                 # runs all 151 tests                         (Windows: mvnw.cmd test)
 ./mvnw test -Dtest=LockRetryTest     # one test class
 ```
 

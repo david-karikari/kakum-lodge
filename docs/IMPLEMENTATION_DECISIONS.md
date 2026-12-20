@@ -4,6 +4,30 @@ The decisions that shaped the Kakum Lodge Cabins API, in the order a reviewer is
 
 All paths are relative to `src/main/java/com/kakum/lodge/` unless they start with `src/` or `docs/`.
 
+## Decisions at a glance
+
+| # | Question | Decision | Why, in one line |
+| --- | --- | --- | --- |
+| 1 | When do two stays overlap? | Half-open `[checkIn, checkOut)` | The check-out day is free, so back-to-back stays are allowed |
+| 2 | What does an update compare against? | Active bookings, excluding itself | A booking never conflicts with its own dates |
+| 3 | How are errors reported? | Typed exceptions → one `ApiError` body for every error, including 405/415/404/500 | One shape for clients to parse; status codes say what kind of error |
+| 4 | How is double-booking prevented under concurrency? | One lock per cabin around check-then-write | Different cabins are booked in parallel |
+| 5 | How is deadlock avoided? | Locks taken in ascending cabin id order | A fixed order cannot form a cycle |
+| 6 | What if a booking moves while being updated? | Read, lock, re-check, retry (max 10) → 409 | Always work under the right cabin's lock |
+| 7 | How is creation made retry-safe? | Client `Idempotency-Key`; replay the original 201; 409 on reuse with another body; stored only on success | Only the client knows whether two identical requests are one retry |
+| 8 | Where is history kept? | Separate append-only store with immutable snapshots | Existing reads stay unchanged; disputes can be reconstructed |
+| 9 | What if history cannot be written? | Undo the change and report the error | Never report success without a history record |
+| 10 | How is a stay priced? | Per night, stored on the booking | Seasonal pricing is a one-method change; agreed prices never move |
+| 11 | How long may a stay be? | At most 365 nights, checked before locking | Pricing work stays bounded and locks stay short |
+| 12 | Capacity and deleting cabins | Guests ≤ `sleeps`; no delete or shrink below existing bookings (409) | Stored bookings always satisfy the rules |
+| 13 | What crosses the HTTP boundary? | DTOs only | The contract is independent of the domain classes |
+| 14 | Where does time come from? | Injected `Clock` | Expiry and timestamps are testable |
+| 15 | How much abstraction? | Concrete classes; one error log line for unexpected exceptions | No interfaces or frameworks without a second use |
+| 16 | How is the project built? | Maven wrapper; baseline commit first | Builds with only a JDK; changes are reviewable |
+| 17 | Past check-in dates? | Still accepted (deferred) | The unchangeable original test uses fixed 2027 dates |
+| 18 | Improvement beyond the brief | Availability search with price quotes | Answers the desk's real question with the booking's own rules |
+| 19 | How much input is accepted? | Names ≤ 100, phone ≤ 30 characters; money in whole cents | Bounded storage and correct money; 400 names the field |
+
 ---
 
 ## 1. Half-open stays for overlap detection
@@ -33,11 +57,11 @@ All paths are relative to `src/main/java/com/kakum/lodge/` unless they start wit
 | | |
 | --- | --- |
 | **Problem** | Phase 0 found two different error body shapes and no `409` (requirement 6). |
-| **Selected approach** | The service throws `NotFoundException` (404), `BadRequestException` (400, with an optional `fields` map) and `ConflictException` (409). `GlobalExceptionHandler` maps them, plus Bean Validation, malformed JSON and path/query type errors, to the unchanged `ApiError {timestamp, status, error, message, fields}` body. 405/415 keep Spring's default body, as the Phase 2 brief asked. |
+| **Selected approach** | The service throws `NotFoundException` (404), `BadRequestException` (400, with an optional `fields` map) and `ConflictException` (409). `GlobalExceptionHandler` maps them, plus Bean Validation, malformed JSON, path/query type errors and missing query parameters, to the unchanged `ApiError {timestamp, status, error, message, fields}` body. Framework errors use it too: 405 (keeping the `Allow` header), 415 (keeping `Accept`), unknown URLs (404), other framework errors with their own status, and any unexpected exception as a generic 500. The Phase 2 brief first left 405/415 on Spring's default body; the final marking review showed that clients then had to parse two shapes, so they were brought into `ApiError`. |
 | **Alternatives considered** | `ResponseStatusException` from the service (ties the service to HTTP); RFC 7807 `ProblemDetail` (would change the existing error contract). |
 | **Reason** | One error shape for every rule the API owns, without breaking clients that already parse `ApiError`. |
-| **Trade-offs** | No catch-all handler: an unexpected exception returns Spring Boot's default 500 body (which hides stack traces by default). |
-| **Files** | `exception/*.java`, `web/GlobalExceptionHandler.java`, `src/test/java/com/kakum/lodge/api/ErrorContractApiTest.java` |
+| **Trade-offs** | The catch-all logs the unexpected exception with its stack trace (the only application log line) and returns a generic message, so the client learns nothing internal and the operator still sees the cause. Because the handlers return `ResponseEntity` without `@ResponseStatus`, springdoc does not add 405/415/500 to every operation in OpenAPI. |
+| **Files** | `exception/*.java`, `web/GlobalExceptionHandler.java`, `src/test/java/com/kakum/lodge/api/ErrorContractApiTest.java`, `UnexpectedErrorApiTest.java` |
 
 ## 4. Per-cabin locks for check-then-write (Q-10)
 
@@ -120,7 +144,7 @@ All paths are relative to `src/main/java/com/kakum/lodge/` unless they start wit
 
 | | |
 | --- | --- |
-| **Problem** | Phase 3 (DEF-1) found that an unbounded stay was priced night by night *under the cabin lock*: a year-100000 check-out held the lock for 4.3 s; a far larger one was saved but returned 500 and broke `GET /api/bookings`. |
+| **Problem** | The Phase 3 review found that an unbounded stay was priced night by night *under the cabin lock*: a year-100000 check-out held the lock for 4.3 s; a far larger one was saved but returned 500 and broke `GET /api/bookings`. |
 | **Selected approach** | `BookingService.MAX_NIGHTS = 365`; `checkRequest` rejects longer stays with `400 "Stay is too long"`, `fields.checkOut`, before any lock is taken. |
 | **Alternatives considered** | Pricing outside the lock (the cabin's rate could change between pricing and saving); capping only the year (a typo like 2207 would still be accepted). |
 | **Reason** | Removes the denial-of-service and overflow in one small rule; real lodge stays are far shorter. |
@@ -160,12 +184,12 @@ All paths are relative to `src/main/java/com/kakum/lodge/` unless they start wit
 | **Trade-offs** | `ApiError.timestamp` still uses `Instant.now()` (pre-existing, not time-sensitive). |
 | **Files** | `config/ClockConfig.java`, `service/IdempotencyRegistry.java`, `service/BookingService.java`, `src/test/java/com/kakum/lodge/support/MutableClock.java` |
 
-## 15. No new interfaces, frameworks or logging
+## 15. No new interfaces or frameworks, and minimal logging
 
 | | |
 | --- | --- |
 | **Problem** | The lab assesses SOLID and maintainability; unnecessary abstraction is itself a defect. |
-| **Selected approach** | Concrete classes with constructor injection. Each new class has one job (`CabinLockRegistry`, `IdempotencyRegistry`, `BookingPriceCalculator`, `BookingHistoryRepository`). No dependencies were added (REST Assured was already in the POM and is now used). No application logging was added: business errors are returned to the caller as 4xx, Spring already logs unhandled exceptions, and logging would risk writing guest names, phone numbers or idempotency keys to logs. |
+| **Selected approach** | Concrete classes with constructor injection. Each new class has one job (`CabinLockRegistry`, `IdempotencyRegistry`, `BookingPriceCalculator`, `BookingHistoryRepository`). No dependencies were added (REST Assured was already in the POM and is now used). Logging is limited to one ERROR line, with stack trace, for an unexpected exception (`GlobalExceptionHandler.unexpected`): business errors are returned to the caller as 4xx, and wider logging would risk writing guest names, phone numbers or idempotency keys to logs. |
 | **Alternatives considered** | Interfaces for every service and repository; a pricing strategy hierarchy; Spring Retry for the lock retry; structured logging. |
 | **Reason** | Each would add code without a second implementation or a current need. Tests substitute components by subclassing where needed (`ServiceFixture`). |
 | **Trade-offs** | Swapping in a database later means changing the repositories; there is no interface seam yet. Operators see no log line for a 409 caused by retry exhaustion. |
@@ -203,3 +227,14 @@ All paths are relative to `src/main/java/com/kakum/lodge/` unless they start wit
 | **Reason** | It removes trial-and-error bookings and gives the desk a price to quote, using exactly the rules that bookings use, so a quote is the price the booking gets and seasonal pricing reaches quotes with no extra work. |
 | **Trade-offs** | A snapshot: a listed cabin can be booked by someone else before the client books it; the booking then returns the usual `409`. Lock-free reads can momentarily include a write that is being undone (see Limitations). Work is proportional to bookings × cabins, fine at lodge scale. `/api/cabins/available` is a literal path next to `/api/cabins/{id}`; Spring matches the literal first, and a test checks the existing cabin endpoints still work. |
 | **Files** | `service/AvailabilityService.java`, `controller/AvailabilityController.java`, `dto/CabinAvailabilityResponse.java`, `web/GlobalExceptionHandler.java` (`missingParameter`, date message); tests `AvailabilityServiceTest`, `CabinAvailabilityApiTest`, `OpenApiDocumentationTest` |
+
+## 19. Input limits on free text and money (marking review)
+
+| | |
+| --- | --- |
+| **Problem** | `guestName`, `phone` and a cabin `name` had no length limit, so arbitrarily large strings were stored and copied into every history snapshot and into the idempotency registry. A `nightlyRate` such as `100.005` was accepted, although money is kept to 2 decimal places. |
+| **Selected approach** | Bean Validation on the request DTOs: `@Size(max = 100)` on `guestName` and cabin `name`, `@Size(max = 30)` on `phone`, `@Digits(integer = 7, fraction = 2)` on `nightlyRate`. Violations are the usual `400` "Invalid request" with the field named, e.g. `{"guestName":"must be at most 100 characters"}`. The limits are constants on the records and appear in OpenAPI as `maxLength`. |
+| **Alternatives considered** | Truncating silently (loses data without telling the client); rounding the rate (changes what the client asked for); a phone-number pattern (front desks write numbers in many formats). |
+| **Reason** | Bounded memory and history size, and prices that are always whole cents, with a clear error instead of a surprise. |
+| **Trade-offs** | A request contract change: inputs that were accepted before now get `400`. The limits are generous (100 characters for a name, 30 for a phone with spaces and an extension), and no seeded or original-test value is affected. |
+| **Files** | `dto/BookingRequest.java`, `dto/CabinRequest.java`; tests `src/test/java/com/kakum/lodge/api/InputLimitsApiTest.java`, `OpenApiDocumentationTest` |
