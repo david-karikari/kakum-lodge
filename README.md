@@ -79,7 +79,7 @@ authentication, history keeps guest names and phone numbers, and past check-in d
 | [docs/TESTING_GUIDE.md](docs/TESTING_GUIDE.md) | Prerequisites, running, all test commands, example requests and responses |
 | [docs/IMPLEMENTATION_DECISIONS.md](docs/IMPLEMENTATION_DECISIONS.md) | Each design decision, alternatives and trade-offs |
 | [docs/API_DESIGN.md](docs/API_DESIGN.md) | Phase 1 design and approved decisions |
-| [docs/EXISTING_SYSTEM_ASSESSMENT.md](docs/EXISTING_SYSTEM_ASSESSMENT.md), [docs/PHASE_3_INDEPENDENT_ASSESSMENT.md](docs/PHASE_3_INDEPENDENT_ASSESSMENT.md) | Phase 0 and Phase 3 assessments |
+| [docs/EXISTING_SYSTEM_ASSESSMENT.md](docs/EXISTING_SYSTEM_ASSESSMENT.md) | Phase 0 assessment of the starter project |
 
 ## What to hand in
 

@@ -141,6 +141,5 @@ In rough order of value:
 - Generated output (`target/`) and IDE folders (`.idea/`, `.vscode/`) are git-ignored.
 - `docs/` holds the phase reports:
   - [EXISTING_SYSTEM_ASSESSMENT.md](EXISTING_SYSTEM_ASSESSMENT.md) (Phase 0)
-  - [API_DESIGN.md](API_DESIGN.md) (Phase 1 design and approved decisions, with an appendix on Phase 2 deviations)
-  - [PHASE_3_INDEPENDENT_ASSESSMENT.md](PHASE_3_INDEPENDENT_ASSESSMENT.md) (Phase 3 review and defect fixes)
+  - [API_DESIGN.md](API_DESIGN.md) (Phase 1 design and approved decisions, with appendices on later changes)
   - [IMPLEMENTATION_DECISIONS.md](IMPLEMENTATION_DECISIONS.md), [TESTING_GUIDE.md](TESTING_GUIDE.md) (Phase 4)
