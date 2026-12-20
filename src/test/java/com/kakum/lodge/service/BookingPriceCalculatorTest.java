@@ -55,4 +55,20 @@ class BookingPriceCalculatorTest {
         assertThat(calculator.totalFor(canopy, LocalDate.of(2026, 12, 27), LocalDate.of(2026, 12, 29)))
                 .isEqualTo(new BigDecimal("1300.00"));
     }
+
+    @Test
+    void seasonalPricingOnlyNeedsToOverrideNightlyRateFor() {
+        BookingPriceCalculator weekendSurcharge = new BookingPriceCalculator() {
+            @Override
+            protected BigDecimal nightlyRateFor(Cabin cabin, LocalDate night) {
+                boolean weekend = night.getDayOfWeek().getValue() >= 6;
+                return weekend ? cabin.getNightlyRate().add(new BigDecimal("100.00")) : cabin.getNightlyRate();
+            }
+        };
+        Cabin cabin = new Cabin(1L, "Canopy", 2, new BigDecimal("650.00"));
+
+        // Thu 2027-01-07 to Sun 2027-01-10: Thu, Fri at 650.00; Sat at 750.00.
+        assertThat(weekendSurcharge.totalFor(cabin, LocalDate.of(2027, 1, 7), LocalDate.of(2027, 1, 10)))
+                .isEqualByComparingTo("2050.00");
+    }
 }

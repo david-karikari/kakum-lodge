@@ -126,7 +126,7 @@ class BookingServiceTest {
         void acceptsExactlyTheMaximumStay() {
             // 2027 is not a leap year: 2027-01-01 .. 2028-01-01 is 365 nights
             assertThat(service.create(request(3, "2027-01-01", "2028-01-01", 2)).nights())
-                    .isEqualTo(BookingService.MAX_NIGHTS);
+                    .isEqualTo(StayDates.MAX_NIGHTS);
         }
 
         @Test

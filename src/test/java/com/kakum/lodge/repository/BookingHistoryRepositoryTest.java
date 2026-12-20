@@ -15,6 +15,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
+import java.util.stream.LongStream;
 
 import static com.kakum.lodge.model.BookingEventType.CANCELLED;
 import static com.kakum.lodge.model.BookingEventType.CREATED;
@@ -95,6 +96,34 @@ class BookingHistoryRepositoryTest {
             List<BookingEvent> events = repository.findByBookingId(5L);
             assertThat(events).hasSize(400);
             assertThat(events).extracting(BookingEvent::eventId).isSorted().doesNotHaveDuplicates();
+        } finally {
+            executor.shutdownNow();
+            assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    @Test
+    void concurrentAppendsToDifferentBookingsGetUniqueIdsWithNoGaps() throws Exception {
+        ExecutorService executor = Executors.newFixedThreadPool(8);
+        try {
+            CountDownLatch start = new CountDownLatch(1);
+            List<Future<BookingEvent>> futures = IntStream.range(0, 400)
+                    .mapToObj(i -> executor.submit(() -> {
+                        start.await();
+                        return repository.append((long) (i % 20), BookingEventType.UPDATED, t0, booking(1), booking(2));
+                    }))
+                    .toList();
+            start.countDown();
+            for (Future<BookingEvent> f : futures) f.get(10, TimeUnit.SECONDS);
+
+            List<Long> ids = IntStream.range(0, 20)
+                    .mapToObj(b -> repository.findByBookingId((long) b))
+                    .peek(events -> assertThat(events).extracting(BookingEvent::eventId).isSorted())
+                    .flatMap(List::stream)
+                    .map(BookingEvent::eventId)
+                    .sorted()
+                    .toList();
+            assertThat(ids).containsExactlyElementsOf(LongStream.rangeClosed(1, 400).boxed().toList());
         } finally {
             executor.shutdownNow();
             assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();

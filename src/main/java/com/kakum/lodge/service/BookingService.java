@@ -18,7 +18,6 @@ import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -32,12 +31,6 @@ import java.util.Objects;
  */
 @Service
 public class BookingService {
-
-    /**
-     * Longest stay accepted, in nights. Pricing walks the stay night by night under the cabin lock, so an
-     * unbounded stay (or a typo such as 2207 for 2027) could hold the lock for minutes and block the cabin.
-     */
-    public static final int MAX_NIGHTS = 365;
 
     private final BookingRepository bookings;
     private final CabinRepository cabins;
@@ -154,18 +147,7 @@ public class BookingService {
         if (!cabins.existsById(r.cabinId())) {
             throw new NotFoundException("Cabin " + r.cabinId() + " not found");
         }
-        checkStayDates(r.checkIn(), r.checkOut());
-    }
-
-    /** The stay rules shared by bookings and availability searches: check-out after check-in, at most MAX_NIGHTS. */
-    static void checkStayDates(LocalDate checkIn, LocalDate checkOut) {
-        if (!checkOut.isAfter(checkIn)) {
-            throw new BadRequestException("Check-out must be after check-in");
-        }
-        if (ChronoUnit.DAYS.between(checkIn, checkOut) > MAX_NIGHTS) {
-            throw new BadRequestException("Stay is too long",
-                    Map.of("checkOut", "must be at most " + MAX_NIGHTS + " nights after check-in"));
-        }
+        StayDates.check(r.checkIn(), r.checkOut());
     }
 
     private void checkCapacity(Cabin cabin, int guests) {

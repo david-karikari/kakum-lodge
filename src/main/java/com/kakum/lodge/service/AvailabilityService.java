@@ -36,7 +36,7 @@ public class AvailabilityService {
 
     /** Free cabins that sleep at least {@code guests}, cheapest first (then by cabin id). */
     public List<CabinAvailabilityResponse> findAvailable(LocalDate checkIn, LocalDate checkOut, int guests) {
-        BookingService.checkStayDates(checkIn, checkOut);
+        StayDates.check(checkIn, checkOut);
         if (guests < 1) {
             throw new BadRequestException("Invalid request", Map.of("guests", "must be at least 1"));
         }

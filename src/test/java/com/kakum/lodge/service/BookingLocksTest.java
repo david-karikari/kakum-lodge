@@ -1,8 +1,11 @@
 package com.kakum.lodge.service;
 
 import com.kakum.lodge.concurrency.CabinLockRegistry;
+import com.kakum.lodge.config.SeedData;
 import com.kakum.lodge.exception.NotFoundException;
 import com.kakum.lodge.repository.BookingRepository;
+import com.kakum.lodge.repository.CabinRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -22,6 +25,11 @@ class BookingLocksTest {
     private final BookingRepository bookings = new BookingRepository();
     private final RecordingLockRegistry registry = new RecordingLockRegistry();
     private final BookingLocks locks = new BookingLocks(bookings, registry);
+
+    @BeforeEach
+    void seed() {
+        new SeedData(new CabinRepository(), bookings, new BookingPriceCalculator()).load();
+    }
 
     @Test
     void aNewBookingHoldsItsCabinsLockWhileWriting() {

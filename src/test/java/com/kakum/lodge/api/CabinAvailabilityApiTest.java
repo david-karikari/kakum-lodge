@@ -111,4 +111,14 @@ class CabinAvailabilityApiTest {
         mockMvc.perform(get("/api/cabins/3")).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(3));
         mockMvc.perform(get("/api/cabins")).andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(3)));
     }
+
+    @Test
+    void availableIsMatchedAsALiteralPathNotAsACabinId() throws Exception {
+        // Spring prefers the literal /api/cabins/available over the pattern /api/cabins/{id}, so "available"
+        // is never parsed as an id: the request reaches the search and asks for its parameters.
+        mockMvc.perform(get("/api/cabins/available"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fields.checkIn").value("is required"))
+                .andExpect(jsonPath("$.fields.id").doesNotExist());
+    }
 }
