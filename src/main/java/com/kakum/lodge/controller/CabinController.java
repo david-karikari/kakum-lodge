@@ -11,6 +11,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
@@ -19,7 +20,7 @@ import java.net.URI;
 import java.util.List;
 
 @RestController
-@RequestMapping("/api/cabins")
+@RequestMapping(value = "/api/cabins", produces = MediaType.APPLICATION_JSON_VALUE)
 @Tag(name = "Cabins")
 public class CabinController {
 
@@ -39,7 +40,7 @@ public class CabinController {
     @ApiResponse(responseCode = "404", description = "Cabin not found", content = @Content(schema = @Schema(implementation = ApiError.class)))
     public CabinResponse get(@PathVariable Long id) { return service.get(id); }
 
-    @PostMapping
+    @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     @Operation(operationId = "createCabin", summary = "Add a cabin")
     @ApiResponse(responseCode = "201", description = "Cabin created",
             headers = @Header(name = "Location", description = "URI of the cabin", schema = @Schema(type = "string", format = "uri")))
@@ -51,7 +52,7 @@ public class CabinController {
         return ResponseEntity.created(location).body(created);
     }
 
-    @PutMapping("/{id}")
+    @PutMapping(value = "/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)
     @Operation(operationId = "updateCabin", summary = "Change a cabin",
             description = "A new nightly rate applies to future bookings only; existing bookings keep their agreed price. "
                     + "sleeps cannot be lowered below the guests of an existing booking (409).")

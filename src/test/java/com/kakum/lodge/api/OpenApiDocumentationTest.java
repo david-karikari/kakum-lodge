@@ -28,6 +28,12 @@ class OpenApiDocumentationTest {
                 .andExpect(jsonPath("$.info.title").value("Kakum Lodge Cabins API"))
                 .andExpect(jsonPath(create + ".operationId").value("createBooking"))
                 .andExpect(jsonPath(create + ".parameters[*].name", hasItem("Idempotency-Key")))
+                .andExpect(jsonPath(create + ".parameters[?(@.name == 'Idempotency-Key')].description",
+                        hasItem(containsString("Keys are global, not per client"))))
+                .andExpect(jsonPath(create + ".requestBody.content.length()").value(1))
+                .andExpect(jsonPath(create + ".requestBody.content['application/json']").exists())
+                .andExpect(jsonPath("$.paths['/api/cabins'].get.responses['200'].content['application/json']").exists())
+                .andExpect(jsonPath("$.paths['/api/cabins'].get.responses['200'].content['*/*']").doesNotExist())
                 .andExpect(jsonPath(create + ".responses['201'].headers['Idempotent-Replayed']").exists())
                 .andExpect(jsonPath(create + ".responses['201'].headers['Location']").exists())
                 .andExpect(jsonPath(create + ".responses['409']").exists())

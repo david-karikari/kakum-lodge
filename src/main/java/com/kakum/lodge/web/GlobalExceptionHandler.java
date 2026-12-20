@@ -148,7 +148,7 @@ public class GlobalExceptionHandler {
                                            HttpHeaders headers) {
         HttpStatus known = HttpStatus.resolve(status.value());
         String reason = known == null ? "Error" : known.getReasonPhrase();
-        return ResponseEntity.status(status).headers(headers)
+        return ResponseEntity.status(status).headers(headers).contentType(MediaType.APPLICATION_JSON)
                 .body(new ApiError(Instant.now(), status.value(), reason, message, fields));
     }
 }

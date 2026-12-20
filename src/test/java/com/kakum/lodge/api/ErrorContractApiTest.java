@@ -93,6 +93,31 @@ class ErrorContractApiTest {
     }
 
     @Test
+    void aYamlBodyIs415BecauseTheApiOnlyAcceptsJson() throws Exception {
+        var result = mockMvc.perform(post("/api/bookings").contentType("application/yaml").content("""
+                cabinId: 1
+                checkIn: "2027-10-01"
+                checkOut: "2027-10-02"
+                guests: 1
+                guestName: Ama
+                phone: "1"
+                """));
+        expectApiError(result, 415, "Content type 'application/yaml' is not supported; send application/json");
+        result.andExpect(header().string("Accept", "application/json"));
+        mockMvc.perform(get("/api/bookings")).andExpect(jsonPath("$.length()").value(2));
+    }
+
+    @Test
+    void askingForYamlIs406ApiErrorInJson() throws Exception {
+        var result = mockMvc.perform(get("/api/cabins").accept("application/yaml"));
+        result.andExpect(status().isNotAcceptable())
+                .andExpect(header().string("Content-Type", containsString("application/json")))
+                .andExpect(jsonPath("$.status").value(406))
+                .andExpect(jsonPath("$.error").value("Not Acceptable"))
+                .andExpect(jsonPath("$.fields").isMap());
+    }
+
+    @Test
     void anUnknownUrlIs404ApiError() throws Exception {
         expectApiError(mockMvc.perform(get("/api/nope")), 404, "No endpoint GET /api/nope");
     }

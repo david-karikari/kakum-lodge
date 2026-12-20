@@ -14,6 +14,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
@@ -22,7 +23,7 @@ import java.net.URI;
 import java.util.List;
 
 @RestController
-@RequestMapping("/api/bookings")
+@RequestMapping(value = "/api/bookings", produces = MediaType.APPLICATION_JSON_VALUE)
 @Tag(name = "Bookings")
 public class BookingController {
 
@@ -48,7 +49,7 @@ public class BookingController {
     @ApiResponse(responseCode = "404", description = "No active booking with this id (never existed or cancelled)", content = @Content(schema = @Schema(implementation = ApiError.class)))
     public BookingResponse get(@PathVariable Long id) { return service.get(id); }
 
-    @PostMapping
+    @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     @Operation(operationId = "createBooking", summary = "Make a booking",
             description = "Prices the stay at the cabin's current nightly rate. Send an Idempotency-Key to make retries safe.")
     @ApiResponse(responseCode = "201", description = "Booking created, or replayed for a repeated Idempotency-Key",
@@ -64,6 +65,8 @@ public class BookingController {
             @Valid @RequestBody BookingRequest request,
             @Parameter(description = "Optional client-generated key (1-255 characters, e.g. a UUID). Retries with the same key and body "
                     + "replay the original response for the configured time (lodge.idempotency.ttl, default 24 hours). "
+                    + "Keys are global, not per client (there is no authentication), so generate a new random UUID for each booking "
+                    + "attempt and reuse it only for retries of that attempt. "
                     + "Kept in memory: lost on restart, not shared between instances.")
             @RequestHeader(name = IDEMPOTENCY_KEY_HEADER, required = false) String idempotencyKey) {
         BookingCreation creation = service.create(request, idempotencyKey);
@@ -85,7 +88,7 @@ public class BookingController {
     @ApiResponse(responseCode = "404", description = "No booking with this id has ever existed", content = @Content(schema = @Schema(implementation = ApiError.class)))
     public List<BookingEventResponse> history(@PathVariable Long id) { return service.history(id); }
 
-    @PutMapping("/{id}")
+    @PutMapping(value = "/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)
     @Operation(operationId = "updateBooking", summary = "Change a booking",
             description = "Re-priced at the current rate only if the cabin or dates change; otherwise the agreed price is kept.")
     @ApiResponse(responseCode = "200", description = "The updated booking")
