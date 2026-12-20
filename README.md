@@ -30,6 +30,9 @@ On top of the starter project it adds the lab's booking rules, without changing 
   requests can't double-book a cabin and different cabins are booked in parallel.
 - **Consistent errors.** Every `400`/`404`/`409` uses the `ApiError` body
   (`timestamp, status, error, message, fields`).
+- **Availability search (improvement beyond the brief).** `GET /api/cabins/available?checkIn=&checkOut=&guests=`
+  lists the cabins that are free and big enough for a stay, cheapest first, each with the price the booking
+  would get. See [Improvement beyond the brief](#improvement-beyond-the-brief).
 
 ## Running it
 
@@ -38,7 +41,7 @@ The included Maven wrapper downloads Maven 3.10.1 on first use, so only JDK 21 (
 
 ```bash
 ./mvnw spring-boot:run      # starts the API on http://localhost:8080   (Windows: mvnw.cmd spring-boot:run)
-./mvnw test                 # runs all 128 tests                         (Windows: mvnw.cmd test)
+./mvnw test                 # runs all 144 tests                         (Windows: mvnw.cmd test)
 ./mvnw test -Dtest=LockRetryTest     # one test class
 ```
 
@@ -50,6 +53,7 @@ The API description is at `http://localhost:8080/swagger-ui.html` (OpenAPI JSON 
 | --- | --- | --- |
 | GET | `/api/cabins` | List the cabins |
 | GET | `/api/cabins/{id}` | Fetch one cabin |
+| GET | `/api/cabins/available?checkIn=&checkOut=&guests=` | Free cabins for a stay with a price quote (new) |
 | POST | `/api/cabins` | Add a cabin |
 | PUT | `/api/cabins/{id}` | Change a cabin |
 | DELETE | `/api/cabins/{id}` | Remove a cabin (`409` if it still has bookings) |
@@ -63,13 +67,61 @@ The API description is at `http://localhost:8080/swagger-ui.html` (OpenAPI JSON 
 All existing paths, methods, success statuses, `Location` headers and response fields are unchanged. The
 original tests (`BookingApiTest`, `CabinApiTest`) are untouched and pass.
 
+## Design reasoning in brief
+
+**Retry safety.** A client that times out on `POST /api/bookings` cannot know whether the booking was made.
+The client sends an `Idempotency-Key` (for example a UUID per booking attempt) and simply repeats the same
+request; the server returns the original `201`, `Location` and body, marked `Idempotent-Replayed: true`, and
+creates nothing. The key is chosen by the client because only the client knows whether two identical requests
+are one retry or two genuine bookings. It is optional so existing clients keep working, and even without it the
+overlap rule stops a retry from double-booking the cabin (the retry gets `409`). A key is stored only after a
+successful creation, so a failed attempt can be corrected and retried with the same key, while reusing a key
+for a different booking is `409`. Concurrent retries with one key wait for the first and receive its result.
+
+**Status codes.** `201 Created` with `Location` for a new booking, and the same `201` on a replay so a retrying
+client sees exactly what the first call would have returned. `400` for a request that is wrong on its own
+(missing fields, check-out not after check-in, too many guests, more than 365 nights). `404` for an unknown
+booking or cabin. `409 Conflict` for a request that is valid but clashes with the current state: an overlapping
+stay, a key reused with a different body, deleting a cabin that still has bookings, or shrinking a cabin below
+an existing party. `409` rather than `422`, because the same request can succeed later once the state changes.
+
+**The coming change: seasonal pricing.** A booking is priced night by night
+(`BookingPriceCalculator.totalFor` sums `nightlyRateFor(cabin, night)` over the stay), and the total is stored
+on the booking when it is made. Seasonal rates therefore need one method to change, `nightlyRateFor`; a stay
+that crosses a season boundary is already priced correctly, existing bookings keep their agreed price, and the
+availability search quotes with the same calculator, so quotes change with the seasons automatically. No
+endpoint, DTO or stored data has to change. Details and alternatives are in
+[docs/IMPLEMENTATION_DECISIONS.md](docs/IMPLEMENTATION_DECISIONS.md).
+
+## Improvement beyond the brief
+
+**Availability search: `GET /api/cabins/available?checkIn=2027-01-08&checkOut=2027-01-11&guests=2`.**
+
+```json
+[{"cabinId":1,"name":"Canopy","sleeps":2,"nights":3,"totalPrice":1950.00},
+ {"cabinId":2,"name":"Riverside","sleeps":4,"nights":3,"totalPrice":2700.00},
+ {"cabinId":3,"name":"Forest Family","sleeps":6,"nights":3,"totalPrice":3600.00}]
+```
+
+*Why it matters.* When a guest calls asking "do you have something for two people from the 8th to the 11th?",
+the front desk could previously only find out by trying bookings one cabin at a time until one did not come back
+`409`, with no price until a booking existed. Now one request answers the question, with the price to quote
+on the phone, cheapest first. Fewer failed booking attempts also means fewer conflicts for everyone else.
+
+*How it fits.* It reuses the booking rules rather than restating them: the same overlap rule, the same capacity
+rule, the same date checks (and error messages) and the same price calculator, so a quote is exactly the price
+the booking then gets (tested), and seasonal pricing flows into quotes for free. It is read-only and takes no
+locks, so it never slows down bookings. The honest limit: it is a snapshot, so a cabin can be taken between the
+search and the booking; the booking then gets the usual `409` and the client searches again.
+
 ## Limitations
 
 Everything is held in memory and coordinated with JVM-local locks. Bookings, history and idempotency keys are
 lost on restart, and none of the guarantees above hold across several application instances. History is
 written under the same lock as the booking change and the change is reverted if recording fails, but this is
 not a database transaction: for a moment, a reader may see a change that is then reverted. There is no
-authentication, history keeps guest names and phone numbers, and past check-in dates are accepted.
+authentication, history keeps guest names and phone numbers, and past check-in dates are accepted. What the
+tests do not cover is listed in [docs/TESTING_GUIDE.md](docs/TESTING_GUIDE.md#8-what-the-tests-do-not-cover).
 
 ## Documentation
 

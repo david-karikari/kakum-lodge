@@ -45,14 +45,14 @@ The document lists all 11 operations with their real status codes (200/201/204/4
 ## 4. Run the tests
 
 ```bash
-./mvnw test                 # all 128 tests (≈ 1 minute)
+./mvnw test                 # all 144 tests (≈ 1 minute)
 ./mvnw clean test           # from a clean build
 ```
 
 Expected ending:
 
 ```
-[INFO] Tests run: 128, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Tests run: 144, Failures: 0, Errors: 0, Skipped: 0
 [INFO] BUILD SUCCESS
 ```
 
@@ -73,9 +73,9 @@ In PowerShell keep the single quotes around patterns containing `$` or `#`.
 | --- | --- | --- |
 | Original regression tests (unchanged since the baseline) | `BookingApiTest` (9), `CabinApiTest` (5) | MockMvc |
 | Unit | `BookingOverlapTest` (15), `BookingPriceCalculatorTest` (6), `CabinLockRegistryTest` (6), `IdempotencyRegistryTest` (10), `BookingHistoryRepositoryTest` (5) | no |
-| Service (real components wired by hand in `support/ServiceFixture`) | `BookingServiceTest` (26: Overlaps 6, Capacity 4, StayLength 4, Pricing 5, History 6, Compensation 1), `LockRetryTest` (3) | no |
+| Service (real components wired by hand in `support/ServiceFixture`) | `BookingServiceTest` (26: Overlaps 6, Capacity 4, StayLength 4, Pricing 5, History 6, Compensation 1), `LockRetryTest` (3), `AvailabilityServiceTest` (8) | no |
 | Concurrency | `BookingConcurrencyTest` (9) | no |
-| API integration | `BookingRulesApiTest` (10), `BookingIdempotencyApiTest` (7), `BookingHistoryAndPricingApiTest` (7), `ErrorContractApiTest` (7), `OpenApiDocumentationTest` (1) | MockMvc |
+| API integration | `BookingRulesApiTest` (10), `BookingIdempotencyApiTest` (7), `BookingHistoryAndPricingApiTest` (7), `ErrorContractApiTest` (7), `CabinAvailabilityApiTest` (8), `OpenApiDocumentationTest` (1) | MockMvc |
 | Real HTTP concurrency | `HttpConcurrencyRestAssuredTest` (2) | embedded Tomcat on a random port + REST Assured |
 
 ## 5. How the concurrency tests work
@@ -222,6 +222,19 @@ PUT /api/cabins/2 {"name":"Riverside","sleeps":2,"nightlyRate":900.00}
 → 409 {"message":"Cabin 2 has a booking for 3 guests; sleeps cannot be lower than 3", …}
 ```
 
+**Availability search** (seed booking 1 holds cabin 2 for 2026-12-20..23)
+
+```
+GET /api/cabins/available?checkIn=2026-12-21&checkOut=2026-12-22&guests=4
+→ 200 [{"cabinId":3,"name":"Forest Family","sleeps":6,"nights":1,"totalPrice":1200.00}]
+
+GET /api/cabins/available?checkOut=2027-01-11
+→ 400 {"message":"Invalid request","fields":{"checkIn":"is required"}, …}
+
+GET /api/cabins/available?checkIn=2027-1-8&checkOut=2027-01-11
+→ 400 {"message":"Invalid request","fields":{"checkIn":"must be a date in YYYY-MM-DD format"}, …}
+```
+
 ### PowerShell equivalents
 
 ```powershell
@@ -236,3 +249,28 @@ $r.StatusCode; $r.Headers['Location']; $r.Headers['Idempotent-Replayed']; $r.Con
 
 - **Wrong JDK.** If `./mvnw -v` reports a JDK other than 21, set `JAVA_HOME` to a JDK 21 installation.
 - **Shared `target/` folder.** An IDE (VS Code Java, IntelliJ) or another build running in the same folder can delete or rewrite `target/classes` mid-run, producing errors such as `Unable to find a @SpringBootConfiguration` or `ClassNotFoundException`. This happened during Phase 4 in a OneDrive-synced folder. Stop the other build, or run `./mvnw clean test` when nothing else is building. The final Phase 4 results were taken from a copy of the repository outside the synced folder for that reason.
+
+## 8. What the tests do not cover
+
+Stated plainly, so nobody reads more into a green build than it proves:
+
+- **Restarts and multiple instances.** Everything is in memory and coordinated with JVM-local locks, so
+  nothing tests durability or two application instances; the design does not support them.
+- **Real network failures.** A retry is simulated by sending the same request again (including concurrently
+  over real HTTP). No test drops a connection mid-response or uses a client with real timeouts.
+- **Races are evidence, not proof.** The concurrency tests repeat each race many times and passed 10 of 10
+  repeated runs, and removing each lock makes them fail. That shows the coordination works and is tested; it
+  cannot prove that no interleaving anywhere is wrong.
+- **Availability search under concurrent writes.** The search is a lock-free snapshot by design. No test
+  races a search against bookings; the guarantee that matters (no double-booking when the quoted cabin is
+  then booked) is enforced and tested on the booking side.
+- **A real history failure.** The undo-on-failure path is tested with a substituted repository that throws,
+  not with a genuine storage failure.
+- **Load and memory.** No load or soak tests: lookups scan all bookings, the idempotency registry and history
+  grow until expiry or forever respectively, and stripe contention between unrelated keys is untested.
+- **Framework error bodies.** `405` is checked for its status only; `415`, unknown paths and an unexpected
+  `500` keep Spring's default body and have no tests of their own.
+- **Deliberately allowed inputs.** Past check-in dates and very long guest names or phone numbers are
+  accepted, so nothing tests their rejection.
+- **Security.** There is no authentication or authorisation, so there is nothing to test.
+- **Swagger UI rendering.** The OpenAPI JSON is tested; the Swagger UI page itself was checked by hand only.

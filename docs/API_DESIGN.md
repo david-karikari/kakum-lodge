@@ -687,7 +687,7 @@ Phase 2 followed the Phase 2 brief where it refined this design:
 | Cabin rate update | No lock | Takes the cabin lock, like booking writes |
 | History append failure | Not specified | The write is reverted and the error propagates (best-effort compensation, not a transaction) |
 
-## Appendix — Later changes (Phase 3, Phase 4, final acceptance audit)
+## Appendix — Later changes (Phase 3, Phase 4, final acceptance audit, improvement)
 
 | Topic | This design (Phase 1) | As implemented | Source |
 | --- | --- | --- | --- |
@@ -696,5 +696,6 @@ Phase 2 followed the Phase 2 brief where it refined this design:
 | OpenAPI statuses | Listed per endpoint | Every 400/409 the code can return is annotated | Phase 3 (DEF-3) |
 | Maven wrapper (Q-12) | Optional | Added (`mvnw`, `mvnw.cmd`) | Phase 4 |
 | Cabin capacity reduction | Not specified | `PUT /api/cabins/{id}` returns `409` if `sleeps` would drop below the guests of an existing booking | Final acceptance audit (AUD-1) |
+| Availability search | Not in scope | New `GET /api/cabins/available?checkIn=&checkOut=&guests=`: free cabins with a price quote; missing query parameters return `ApiError` | Improvement beyond the brief |
 
 Details and reasons are in `docs/IMPLEMENTATION_DECISIONS.md`.

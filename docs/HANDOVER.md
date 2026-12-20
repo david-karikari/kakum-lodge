@@ -37,9 +37,9 @@ All under `src/main/java/com/kakum/lodge/`.
 | Package | Responsibility | Classes |
 | --- | --- | --- |
 | (root) | Application entry point | `LodgeApiApplication` |
-| `controller` | HTTP mapping, status codes, headers, OpenAPI annotations. No business rules. | `BookingController`, `CabinController` |
-| `dto` | Request/response records exposed by the API | `BookingRequest`, `BookingResponse`, `BookingEventResponse`, `CabinRequest`, `CabinResponse` |
-| `service` | Business rules and their coordination | `BookingService`, `CabinService`, `BookingPriceCalculator`, `IdempotencyRegistry`, `BookingCreation` |
+| `controller` | HTTP mapping, status codes, headers, OpenAPI annotations. No business rules. | `BookingController`, `CabinController`, `AvailabilityController` |
+| `dto` | Request/response records exposed by the API | `BookingRequest`, `BookingResponse`, `BookingEventResponse`, `CabinRequest`, `CabinResponse`, `CabinAvailabilityResponse` |
+| `service` | Business rules and their coordination | `BookingService`, `CabinService`, `AvailabilityService`, `BookingPriceCalculator`, `IdempotencyRegistry`, `BookingCreation` |
 | `concurrency` | Per-cabin locking with deadlock-free ordering | `CabinLockRegistry` |
 | `model` | Immutable domain objects | `Booking`, `Cabin`, `BookingEvent`, `BookingEventType` |
 | `repository` | In-memory storage | `BookingRepository` (active bookings), `CabinRepository`, `BookingHistoryRepository` (append-only) |
@@ -57,13 +57,15 @@ All under `src/main/java/com/kakum/lodge/`.
 | `service/BookingPriceCalculator` | `totalFor(cabin, in, out)`: sums `nightlyRateFor(cabin, night)` per night, `BigDecimal`, 2 decimals `HALF_UP`. Seasonal pricing goes in `nightlyRateFor`. |
 | `repository/BookingHistoryRepository` | `append` (atomic, immutable per-booking list, global increasing `eventId`) and `findByBookingId`. No update or delete. |
 | `service/CabinService` | Cabin CRUD. `update` takes the cabin lock (rate changes coordinate with pricing) and returns 409 if `sleeps` would drop below an existing booking's guests; `delete` returns 409 while the cabin has active bookings. |
-| `web/GlobalExceptionHandler` | Maps the three business exceptions, Bean Validation, malformed JSON and path/query type errors to `ApiError`. 405/415 keep Spring's default body. |
+| `service/AvailabilityService` | `findAvailable(in, out, guests)`: the same date checks as a booking (`BookingService.checkStayDates`), then the cabins that sleep enough guests and have no overlapping booking, priced with `BookingPriceCalculator`, cheapest first. Read-only and lock-free (a snapshot). |
+| `web/GlobalExceptionHandler` | Maps the three business exceptions, Bean Validation, malformed JSON, path/query type errors and missing query parameters to `ApiError`. 405/415 keep Spring's default body. |
 
 ## 5. API endpoints
 
 | Method | Path | Success | Errors |
 | --- | --- | --- | --- |
 | GET | `/api/cabins` | 200 | — |
+| GET | `/api/cabins/available?checkIn=&checkOut=&guests=` | 200 (list, may be empty) | 400 (missing/invalid parameter, bad dates, > 365 nights, guests < 1) |
 | GET | `/api/cabins/{id}` | 200 | 400 (bad id), 404 |
 | POST | `/api/cabins` | 201 + `Location` | 400 |
 | PUT | `/api/cabins/{id}` | 200 | 400, 404, 409 (`sleeps` below an existing booking's guests) |
@@ -88,6 +90,7 @@ All under `src/main/java/com/kakum/lodge/`.
 | Pricing | `totalPrice` = the sum of the nightly rate for each night, fixed when the booking is made. A cabin rate change doesn't alter existing bookings. An update re-prices only when the cabin or dates change. |
 | History | CREATED / UPDATED / CANCELLED events with before/after snapshots and a UTC timestamp, oldest first. They stay available after cancellation. Seeded bookings start with empty history. Failed or replayed requests record nothing. |
 | Cabins | A cabin with active bookings can't be deleted (409). Its `sleeps` can't be lowered below the guests of an existing booking (409), so stored bookings always satisfy the capacity rule. |
+| Availability | `GET /api/cabins/available` lists cabins with `sleeps` ≥ `guests` (default 1) and no booking overlapping the stay, cheapest first, each with `nights` and the `totalPrice` a booking would get now. A snapshot: booking a listed cabin can still return 409 if someone else got there first. |
 | Errors | `ApiError {timestamp, status, error, message, fields}`. Conflict messages name the cabin and dates, never another guest's details. |
 
 ## 7. Configuration
@@ -104,7 +107,7 @@ Constants in code: `BookingService.MAX_NIGHTS = 365`, `BookingService.MAX_LOCK_A
 
 ```bash
 ./mvnw spring-boot:run      # http://localhost:8080, Swagger UI at /swagger-ui.html
-./mvnw test                 # 128 tests
+./mvnw test                 # 144 tests
 ```
 
 These need JDK 21 in `JAVA_HOME`. On Windows, use `mvnw.cmd`. Details, single-test commands and example requests are in [TESTING_GUIDE.md](TESTING_GUIDE.md).

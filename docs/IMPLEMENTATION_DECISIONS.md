@@ -192,3 +192,14 @@ All paths are relative to `src/main/java/com/kakum/lodge/` unless they start wit
 | **Reason** | Preserving the existing tests is a hard requirement. |
 | **Trade-offs** | The front desk can book dates that have passed. Revisit together with test dates controlled by the injected `Clock`. |
 | **Files** | `dto/BookingRequest.java`, `src/test/java/com/kakum/lodge/BookingApiTest.java` |
+
+## 18. Availability search as the improvement beyond the brief
+
+| | |
+| --- | --- |
+| **Problem** | To find a free cabin for a caller's dates and party size, the front desk had to try bookings one cabin at a time until one did not return `409`, and could not quote a price before a booking existed. |
+| **Selected approach** | `GET /api/cabins/available?checkIn=&checkOut=&guests=` (guests defaults to 1). `AvailabilityService` applies the booking's own date checks (`BookingService.checkStayDates`, shared so the messages match), keeps cabins with `sleeps ≥ guests` and no active booking overlapping `[checkIn, checkOut)` (`Booking.overlaps`), quotes each with `BookingPriceCalculator.totalFor`, and sorts cheapest first, then by id. Missing or unreadable query parameters return `ApiError` with the parameter in `fields`. |
+| **Alternatives considered** | Query parameters on `GET /api/cabins` (would change the response of an existing endpoint); a per-cabin calendar endpoint (answers "when is cabin 2 free", not the caller's question); taking cabin locks for a consistent multi-cabin view (slows bookings for no real gain, since the result can be stale a moment later anyway); a separate pricing rule for quotes (would drift from the booking price). |
+| **Reason** | It removes trial-and-error bookings and gives the desk a price to quote, using exactly the rules that bookings use, so a quote is the price the booking gets and seasonal pricing reaches quotes with no extra work. |
+| **Trade-offs** | A snapshot: a listed cabin can be booked by someone else before the client books it; the booking then returns the usual `409`. Lock-free reads can momentarily include a write that is being undone (see Limitations). Work is proportional to bookings × cabins, fine at lodge scale. `/api/cabins/available` is a literal path next to `/api/cabins/{id}`; Spring matches the literal first, and a test checks the existing cabin endpoints still work. |
+| **Files** | `service/AvailabilityService.java`, `controller/AvailabilityController.java`, `dto/CabinAvailabilityResponse.java`, `web/GlobalExceptionHandler.java` (`missingParameter`, date message); tests `AvailabilityServiceTest`, `CabinAvailabilityApiTest`, `OpenApiDocumentationTest` |
