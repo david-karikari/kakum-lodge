@@ -1,0 +1,879 @@
+{
+  "openapi" : "3.1.0",
+  "info" : {
+    "title" : "Kakum Lodge Cabins API",
+    "description" : "Front-desk API for cabins and bookings.\n\n* Stays are half-open `[checkIn, checkOut)`: back-to-back stays are allowed, overlapping stays in the same cabin are rejected with 409. A stay may be at most 365 nights.\n* `POST /api/bookings` accepts an optional `Idempotency-Key` header. A retry with the same key and body replays the original 201 response (header `Idempotent-Replayed: true`); the same key with a different body is 409. Keys are kept in memory for `lodge.idempotency.ttl` (default 24 hours) and are lost on restart.\n* Bookings carry the price agreed at booking time (`totalPrice`); later cabin rate changes do not alter it.\n* `GET /api/bookings/{id}/history` returns every change to a booking, including cancellation.\n* Errors use the `ApiError` body.",
+    "version" : "1.1.0"
+  },
+  "paths" : {
+    "/api/cabins/{id}" : {
+      "get" : {
+        "tags" : [ "Cabins" ],
+        "summary" : "Fetch one cabin",
+        "operationId" : "getCabin",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "The cabin",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CabinResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "id is not a number",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Cabin not found",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put" : {
+        "tags" : [ "Cabins" ],
+        "summary" : "Change a cabin",
+        "description" : "A new nightly rate applies to future bookings only; existing bookings keep their agreed price. sleeps cannot be lowered below the guests of an existing booking (409).",
+        "operationId" : "updateCabin",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CabinRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "The updated cabin",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CabinResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid body, id not a number, or malformed JSON",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Cabin not found",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "sleeps is lower than the guests of an existing booking",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete" : {
+        "tags" : [ "Cabins" ],
+        "summary" : "Remove a cabin",
+        "operationId" : "deleteCabin",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "Removed"
+          },
+          "400" : {
+            "description" : "id is not a number",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Cabin not found",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "The cabin still has active bookings",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/bookings/{id}" : {
+      "get" : {
+        "tags" : [ "Bookings" ],
+        "summary" : "Fetch one active booking",
+        "operationId" : "getBooking",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "The booking",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/BookingResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "id is not a number",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "No active booking with this id (never existed or cancelled)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put" : {
+        "tags" : [ "Bookings" ],
+        "summary" : "Change a booking",
+        "description" : "Re-priced at the current rate only if the cabin or dates change; otherwise the agreed price is kept.",
+        "operationId" : "updateBooking",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/BookingRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "The updated booking",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/BookingResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid body, id not a number, check-out not after check-in, stay longer than 365 nights, too many guests, or malformed JSON",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Booking or cabin not found",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Another booking already has some of these nights, or the booking kept being moved by concurrent requests (retry); the booking is left unchanged",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete" : {
+        "tags" : [ "Bookings" ],
+        "summary" : "Cancel a booking",
+        "description" : "Frees its nights and removes it from the active bookings; its history is kept.",
+        "operationId" : "cancelBooking",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "Cancelled"
+          },
+          "400" : {
+            "description" : "id is not a number",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "No active booking with this id",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "The booking kept being moved by concurrent requests; nothing was cancelled, retry",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cabins" : {
+      "get" : {
+        "tags" : [ "Cabins" ],
+        "summary" : "List the cabins",
+        "operationId" : "listCabins",
+        "responses" : {
+          "200" : {
+            "description" : "Cabins sorted by id",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/CabinResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post" : {
+        "tags" : [ "Cabins" ],
+        "summary" : "Add a cabin",
+        "operationId" : "createCabin",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CabinRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "description" : "Cabin created",
+            "headers" : {
+              "Location" : {
+                "description" : "URI of the cabin",
+                "style" : "simple",
+                "schema" : {
+                  "type" : "string",
+                  "format" : "uri"
+                }
+              }
+            },
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CabinResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid body",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/bookings" : {
+      "get" : {
+        "tags" : [ "Bookings" ],
+        "summary" : "List active bookings, optionally for one cabin",
+        "operationId" : "listBookings",
+        "parameters" : [ {
+          "name" : "cabinId",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Active bookings sorted by id (cancelled bookings are excluded)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/BookingResponse"
+                  }
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "cabinId is not a number",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post" : {
+        "tags" : [ "Bookings" ],
+        "summary" : "Make a booking",
+        "description" : "Prices the stay at the cabin's current nightly rate. Send an Idempotency-Key to make retries safe.",
+        "operationId" : "createBooking",
+        "parameters" : [ {
+          "name" : "Idempotency-Key",
+          "in" : "header",
+          "description" : "Optional client-generated key (1-255 characters, e.g. a UUID). Retries with the same key and body replay the original response for the configured time (lodge.idempotency.ttl, default 24 hours). Keys are global, not per client (there is no authentication), so generate a new random UUID for each booking attempt and reuse it only for retries of that attempt. Kept in memory: lost on restart, not shared between instances.",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/BookingRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "description" : "Booking created, or replayed for a repeated Idempotency-Key",
+            "headers" : {
+              "Idempotent-Replayed" : {
+                "description" : "Present with value true when this is a replay of an earlier response; nothing new was created",
+                "style" : "simple",
+                "schema" : {
+                  "type" : "string",
+                  "enum" : [ "true" ]
+                }
+              },
+              "Location" : {
+                "description" : "URI of the booking",
+                "style" : "simple",
+                "schema" : {
+                  "type" : "string",
+                  "format" : "uri"
+                }
+              }
+            },
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/BookingResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid body, check-out not after check-in, stay longer than 365 nights, too many guests, malformed JSON, or invalid Idempotency-Key",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Cabin not found",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "The cabin is already booked for some of these nights, or the Idempotency-Key was used with a different request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cabins/available" : {
+      "get" : {
+        "tags" : [ "Cabins" ],
+        "summary" : "Find cabins free for a stay, with a price quote",
+        "description" : "Lists the cabins that have no booking overlapping [checkIn, checkOut) and sleep at least `guests`, cheapest first. Uses the same rules and pricing as creating a booking. Read-only: a listed cabin can still be booked by someone else before you book it (then POST returns 409).",
+        "operationId" : "findAvailableCabins",
+        "parameters" : [ {
+          "name" : "checkIn",
+          "in" : "query",
+          "description" : "First night of the stay",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "example" : "2027-01-08"
+        }, {
+          "name" : "checkOut",
+          "in" : "query",
+          "description" : "Departure day (not a night of the stay)",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "example" : "2027-01-11"
+        }, {
+          "name" : "guests",
+          "in" : "query",
+          "description" : "Party size; at least 1",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 1
+          },
+          "example" : 2
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Available cabins (empty if none)",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/CabinAvailabilityResponse"
+                  }
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Missing or invalid dates or guests, check-out not after check-in, or a stay longer than 365 nights",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/bookings/{id}/history" : {
+      "get" : {
+        "tags" : [ "Bookings" ],
+        "summary" : "Every change to a booking, oldest first",
+        "description" : "Available for cancelled bookings too. Bookings that have not changed since start-up (the seeded ones) return an empty list.",
+        "operationId" : "getBookingHistory",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "History events",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/BookingEventResponse"
+                  }
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "id is not a number",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "No booking with this id has ever existed",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components" : {
+    "schemas" : {
+      "CabinRequest" : {
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "type" : "string",
+            "description" : "At most 100 characters",
+            "example" : "Treetop",
+            "maxLength" : 100,
+            "minLength" : 0
+          },
+          "sleeps" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "Maximum number of guests",
+            "example" : 2,
+            "minimum" : 1
+          },
+          "nightlyRate" : {
+            "type" : "number",
+            "description" : "Price per night, greater than 0, in whole cents: at most 2 decimal places",
+            "example" : 800.0,
+            "exclusiveMinimum" : 0.0
+          }
+        },
+        "required" : [ "name", "nightlyRate", "sleeps" ]
+      },
+      "ApiError" : {
+        "type" : "object",
+        "properties" : {
+          "timestamp" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "error" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "fields" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "string"
+            }
+          }
+        }
+      },
+      "CabinResponse" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "sleeps" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "nightlyRate" : {
+            "type" : "number"
+          }
+        }
+      },
+      "BookingRequest" : {
+        "type" : "object",
+        "properties" : {
+          "cabinId" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "Cabin to book; must exist (404 otherwise)",
+            "example" : 3
+          },
+          "checkIn" : {
+            "type" : "string",
+            "format" : "date",
+            "description" : "First night of the stay",
+            "example" : "2027-03-01"
+          },
+          "checkOut" : {
+            "type" : "string",
+            "format" : "date",
+            "description" : "Departure day, not a night of the stay. Must be after checkIn and at most 365 nights later (400 otherwise)",
+            "example" : "2027-03-04"
+          },
+          "guests" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "At least 1 and at most the cabin's sleeps (400 otherwise)",
+            "example" : 4,
+            "minimum" : 1
+          },
+          "guestName" : {
+            "type" : "string",
+            "description" : "At most 100 characters",
+            "example" : "Ama Mensah",
+            "maxLength" : 100,
+            "minLength" : 0
+          },
+          "phone" : {
+            "type" : "string",
+            "description" : "At most 30 characters: digits, spaces and + ( ) - . /, starting with + or a digit",
+            "example" : "+233 24 123 4567",
+            "maxLength" : 30,
+            "minLength" : 0,
+            "pattern" : "^\\+?[0-9][0-9 ()./-]*$"
+          }
+        },
+        "required" : [ "cabinId", "checkIn", "checkOut", "guestName", "guests", "phone" ]
+      },
+      "BookingResponse" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "cabinId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "checkIn" : {
+            "type" : "string",
+            "format" : "date",
+            "description" : "First night of the stay"
+          },
+          "checkOut" : {
+            "type" : "string",
+            "format" : "date",
+            "description" : "Departure day; not a night of the stay"
+          },
+          "guests" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "guestName" : {
+            "type" : "string"
+          },
+          "phone" : {
+            "type" : "string"
+          },
+          "nights" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "Number of nights in [checkIn, checkOut)",
+            "example" : 3
+          },
+          "totalPrice" : {
+            "type" : "number",
+            "description" : "Price agreed when the stay was booked or last re-dated; not affected by later cabin rate changes",
+            "example" : 2700.0
+          }
+        }
+      },
+      "CabinAvailabilityResponse" : {
+        "type" : "object",
+        "properties" : {
+          "cabinId" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "Cabin to book",
+            "example" : 3
+          },
+          "name" : {
+            "type" : "string",
+            "example" : "Forest Family"
+          },
+          "sleeps" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "Maximum number of guests",
+            "example" : 6
+          },
+          "nights" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "Nights in the stay (check-out day not included)",
+            "example" : 3
+          },
+          "totalPrice" : {
+            "type" : "number",
+            "description" : "Quote for the whole stay, priced night by night exactly as a booking would be. It becomes the agreed price only when the booking is made.",
+            "example" : 3600.0
+          }
+        }
+      },
+      "BookingEventResponse" : {
+        "type" : "object",
+        "properties" : {
+          "eventId" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "Unique, and increasing in the order events were recorded across all bookings"
+          },
+          "bookingId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "type" : {
+            "type" : "string",
+            "enum" : [ "CREATED", "UPDATED", "CANCELLED" ]
+          },
+          "occurredAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "before" : {
+            "type" : "null",
+            "$ref" : "#/components/schemas/BookingResponse",
+            "description" : "The booking before the change, phone masked; null for CREATED"
+          },
+          "after" : {
+            "type" : "null",
+            "$ref" : "#/components/schemas/BookingResponse",
+            "description" : "The booking after the change, phone masked; null for CANCELLED"
+          }
+        }
+      }
+    }
+  }
+}

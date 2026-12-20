@@ -24,7 +24,7 @@ On top of the starter project it adds the lab's booking rules, without changing 
   History shows phone numbers masked to their last 4 digits (`******4567`); the booking itself shows the full number.
 - **Agreed price.** Bookings include `nights` and `totalPrice` (each night at the cabin's rate when booked,
   `BigDecimal`). A rate change doesn't alter existing bookings. An update re-prices only if its cabin or dates
-  change. Seasonal pricing needs a change to one method (`BookingPriceCalculator.nightlyRateFor`, `protected` so it can be overridden).
+  change. Seasonal pricing is a new `NightlyRatePolicy` implementation; the calculator and booking code do not change.
 - **Validation.** Guests may not exceed the cabin's `sleeps` (`400`). A stay may be at most 365 nights (`400`).
   Guest and cabin names are at most 100 characters. Phone numbers are at most 30 characters of digits, spaces and
   `+ ( ) - . /`. Nightly rates must be greater than 0, in whole cents (`400`), and are always returned with two decimals
@@ -49,11 +49,13 @@ The included Maven wrapper downloads Maven 3.10.1 on first use, so only JDK 21 (
 
 ```bash
 ./mvnw spring-boot:run      # starts the API on http://localhost:8080   (Windows: mvnw.cmd spring-boot:run)
-./mvnw test                 # runs all 176 tests                         (Windows: mvnw.cmd test)
+./mvnw test                 # runs all 180 tests                         (Windows: mvnw.cmd test)
 ./mvnw test -Dtest=LockRetryTest     # one test class
 ```
 
-The API description is at `http://localhost:8080/swagger-ui.html` (OpenAPI JSON at `/v3/api-docs`).
+The API description is at `http://localhost:8080/swagger-ui.html` (OpenAPI JSON at `/v3/api-docs`). A committed
+copy is in [docs/openapi.json](docs/openapi.json); `OpenApiSnapshotTest` fails if it drifts from the code
+(refresh it with `./mvnw test -Dopenapi.snapshot.write=true`).
 
 ## The endpoints
 
@@ -94,8 +96,9 @@ stay, a key reused with a different body, deleting a cabin that still has bookin
 an existing party. `409` rather than `422`, because the same request can succeed later once the state changes.
 
 **The coming change: seasonal pricing.** A booking is priced night by night
-(`BookingPriceCalculator.totalFor` sums `nightlyRateFor(cabin, night)` over the stay), and the total is stored
-on the booking when it is made. Seasonal rates therefore need one method to change, `nightlyRateFor`; a stay
+(`BookingPriceCalculator.totalFor` asks a `NightlyRatePolicy` for each night of the stay and sums them), and the
+total is stored on the booking when it is made. Today's policy is `FlatNightlyRate`. Seasonal rates are a new
+policy class registered in its place, with no change to the calculator or the booking code; a stay
 that crosses a season boundary is already priced correctly, existing bookings keep their agreed price, and the
 availability search quotes with the same calculator, so quotes change with the seasons automatically. No
 endpoint, DTO or stored data has to change. Details and alternatives are in

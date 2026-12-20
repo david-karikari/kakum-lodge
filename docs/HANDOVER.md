@@ -40,7 +40,8 @@ All under `src/main/java/com/kakum/lodge/`.
 | (root) | Application entry point | `LodgeApiApplication` |
 | `controller` | HTTP mapping, status codes, headers, OpenAPI annotations. No business rules. | `BookingController`, `CabinController`, `AvailabilityController` |
 | `dto` | Request/response records exposed by the API | `BookingRequest`, `BookingResponse`, `BookingEventResponse`, `CabinRequest`, `CabinResponse`, `CabinAvailabilityResponse` |
-| `service` | Business rules and their coordination | `BookingService`, `CabinService`, `AvailabilityService`, `BookingPriceCalculator`, `IdempotencyRegistry`, `BookingCreation` |
+| `service` | Business rules and their coordination | `BookingService`, `CabinService`, `AvailabilityService`, `BookingPriceCalculator`, `NightlyRatePolicy`, `FlatNightlyRate`, `IdempotencyRegistry`, `BookingCreation` |
+| `mapper` | Entity → response DTO conversion | `BookingMapper` (including phone masking for history), `CabinMapper` |
 | `concurrency` | Per-cabin locking with deadlock-free ordering | `CabinLockRegistry` |
 | `model` | Immutable domain objects | `Booking`, `Cabin`, `BookingEvent`, `BookingEventType` |
 | `repository` | In-memory storage | `BookingRepository` (active bookings), `CabinRepository`, `BookingHistoryRepository` (append-only) |
@@ -56,7 +57,7 @@ All under `src/main/java/com/kakum/lodge/`.
 | `service/BookingLocks` | `forNewBooking(cabinId, write)` locks the booking's cabin. `forExistingBooking(id, targetCabinId, write)` implements read-lock-recheck-retry for update and cancel: lock the current (and target) cabin, re-read, retry if the booking moved, at most `MAX_LOCK_ATTEMPTS = 10` times, then 409. |
 | `concurrency/CabinLockRegistry` | `withCabinLocks(ids, action)`: locks distinct cabin ids in ascending order, runs the action, unlocks in reverse in `finally`. Lock objects are never removed. |
 | `service/IdempotencyRegistry` | `createOnce(key, request, creator)`: striped per-key lock (64 stripes); replays the stored response for an equal request, 409 for a different one, stores only successful creations; entries expire after `lodge.idempotency.ttl`. |
-| `service/BookingPriceCalculator` | `totalFor(cabin, in, out)`: sums `nightlyRateFor(cabin, night)` per night, `BigDecimal`, 2 decimals `HALF_UP`. Seasonal pricing goes in `nightlyRateFor`, which is `protected` so it can be overridden. |
+| `service/BookingPriceCalculator` | `totalFor(cabin, in, out)`: sums `NightlyRatePolicy.rateFor(cabin, night)` per night, `BigDecimal`, 2 decimals `HALF_UP`. Today's policy is `FlatNightlyRate`; seasonal pricing is a new `NightlyRatePolicy` bean. |
 | `repository/BookingHistoryRepository` | `append` (atomic, immutable per-booking list, global increasing `eventId`) and `findByBookingId`. No update or delete. |
 | `service/CabinService` | Cabin CRUD. `update` takes the cabin lock (rate changes coordinate with pricing) and returns 409 if `sleeps` would drop below an existing booking's guests; `delete` returns 409 while the cabin has active bookings. |
 | `service/StayDates` | `check(in, out)`: check-out after check-in, at most `MAX_NIGHTS = 365` nights (400). Shared by bookings and availability search. |
@@ -81,7 +82,7 @@ All under `src/main/java/com/kakum/lodge/`.
 | DELETE | `/api/bookings/{id}` | 204 | 400, 404, 409 (retry exhausted) |
 | GET | `/api/bookings/{id}/history` | 200 | 400, 404 (id never existed) |
 
-`BookingResponse` = the original seven fields (`id, cabinId, checkIn, checkOut, guests, guestName, phone`) plus `nights` and `totalPrice`. Full schemas: Swagger UI at `/swagger-ui.html`.
+`BookingResponse` = the original seven fields (`id, cabinId, checkIn, checkOut, guests, guestName, phone`) plus `nights` and `totalPrice`. Full schemas: Swagger UI at `/swagger-ui.html`, or the committed [openapi.json](openapi.json).
 
 ## 6. Business rules
 
@@ -113,7 +114,7 @@ Constants in code: `StayDates.MAX_NIGHTS = 365`, `BookingLocks.MAX_LOCK_ATTEMPTS
 
 ```bash
 ./mvnw spring-boot:run      # http://localhost:8080, Swagger UI at /swagger-ui.html
-./mvnw test                 # 176 tests
+./mvnw test                 # 180 tests
 ```
 
 These need JDK 21 in `JAVA_HOME`. On Windows, use `mvnw.cmd`. Details, single-test commands and example requests are in [TESTING_GUIDE.md](TESTING_GUIDE.md).
@@ -138,7 +139,7 @@ In rough order of value:
 2. **Authentication and authorisation** for the front desk, and restricted access to history.
 3. **Personal data policy**: retention or masking of history snapshots.
 4. **Reject past check-in dates**, once the original test can use dates controlled by the injected `Clock`.
-5. **Seasonal pricing**: implement `BookingPriceCalculator.nightlyRateFor` from a rate table.
+5. **Seasonal pricing**: add a `NightlyRatePolicy` that reads a rate table and register it instead of `FlatNightlyRate`.
 6. **Operational logging and metrics** for conflicts, retry exhaustion and compensation, without personal data or keys.
 7. **Performance**, only if volume grows: a per-cabin booking index and amortised idempotency eviction.
 

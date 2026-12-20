@@ -17,12 +17,12 @@ All paths are relative to `src/main/java/com/kakum/lodge/` unless they start wit
 | 7 | How is creation made retry-safe? | Client `Idempotency-Key`; replay the original 201; 409 on reuse with another body; stored only on success | Only the client knows whether two identical requests are one retry |
 | 8 | Where is history kept? | Separate append-only store with immutable snapshots | Existing reads stay unchanged; disputes can be reconstructed |
 | 9 | What if history cannot be written? | Undo the change and report the error | Never report success without a history record |
-| 10 | How is a stay priced? | Per night, stored on the booking | Seasonal pricing is a one-method change; agreed prices never move |
+| 10 | How is a stay priced? | Per night through a `NightlyRatePolicy`, stored on the booking | Seasonal pricing is a new policy class; agreed prices never move |
 | 11 | How long may a stay be? | At most 365 nights, checked before locking | Pricing work stays bounded and locks stay short |
 | 12 | Capacity and deleting cabins | Guests ≤ `sleeps`; no delete or shrink below existing bookings (409) | Stored bookings always satisfy the rules |
 | 13 | What crosses the HTTP boundary? | DTOs only | The contract is independent of the domain classes |
 | 14 | Where does time come from? | Injected `Clock` | Expiry and timestamps are testable |
-| 15 | How much abstraction? | Concrete classes; one error log line for unexpected exceptions | No interfaces or frameworks without a second use |
+| 15 | How much abstraction? | Concrete classes, plus one interface where a second use is already announced (pricing); one error log line for unexpected exceptions | No interfaces or frameworks without a known second use |
 | 16 | How is the project built? | Maven wrapper; baseline commit first | Builds with only a JDK; changes are reviewable |
 | 17 | Past check-in dates? | Still accepted (deferred) | The unchangeable original test uses fixed 2027 dates |
 | 18 | Improvement beyond the brief | Availability search with price quotes | Answers the desk's real question with the booking's own rules |
@@ -135,11 +135,11 @@ All paths are relative to `src/main/java/com/kakum/lodge/` unless they start wit
 | | |
 | --- | --- |
 | **Problem** | No pricing existed; future seasonal pricing must not need a redesign (requirement 4), and a rate change must not alter prices already agreed. |
-| **Selected approach** | `BookingPriceCalculator.totalFor` sums `nightlyRateFor(cabin, night)` over `checkIn.datesUntil(checkOut)` with `BigDecimal`, rounded to 2 decimals `HALF_UP`. Today `nightlyRateFor` returns the cabin's rate; seasonal pricing only needs to change that one method. The total is stored on `Booking.totalPrice` at creation. An update re-prices only if the cabin or dates change (Q-8); guest-detail changes keep the agreed price. Only the total is stored, not a per-night breakdown (Q-7). Responses add `nights` and `totalPrice`. |
-| **Alternatives considered** | `nights × rate` (cannot express a stay crossing a season boundary); a `PricingStrategy` interface now (an abstraction with one implementation); computing the price on every read (would change existing bookings when the rate changes). |
-| **Reason** | Minimal code with a clear extension point; agreed prices are stable. |
+| **Selected approach** | `BookingPriceCalculator.totalFor` asks a `NightlyRatePolicy` for the rate of each night in `checkIn.datesUntil(checkOut)` and sums them with `BigDecimal`, rounded to 2 decimals `HALF_UP`. Today's policy, `FlatNightlyRate`, returns the cabin's rate; seasonal pricing is a new policy bean, with no change to the calculator, the services or the API. The total is stored on `Booking.totalPrice` at creation. An update re-prices only if the cabin or dates change (Q-8); guest-detail changes keep the agreed price. Only the total is stored, not a per-night breakdown (Q-7). Responses add `nights` and `totalPrice`. |
+| **Alternatives considered** | `nights × rate` (cannot express a stay crossing a season boundary); a `protected` method to override (the first version; it made seasons a subclass or an edit to the calculator); computing the price on every read (would change existing bookings when the rate changes). |
+| **Reason** | The brief names seasonal pricing as the coming change, so the rate is behind a one-method interface: the change is a new class (open/closed), and the calculator depends on the abstraction, not on today's rule. Agreed prices are stable. |
 | **Trade-offs** | Work is proportional to the number of nights, which is why stays are capped at 365 nights (decision 11). |
-| **Files** | `service/BookingPriceCalculator.java`, `model/Booking.java` (`totalPrice`, `isSameStay`), `service/BookingService.java` (`priceForUpdate`); tests `BookingPriceCalculatorTest`, `BookingServiceTest$Pricing` |
+| **Files** | `service/BookingPriceCalculator.java`, `service/NightlyRatePolicy.java`, `service/FlatNightlyRate.java`, `model/Booking.java` (`totalPrice`, `isSameStay`), `service/BookingService.java` (`priceForUpdate`); tests `BookingPriceCalculatorTest`, `BookingServiceTest$Pricing` |
 
 ## 11. Maximum stay of 365 nights, checked before locking
 
@@ -168,11 +168,11 @@ All paths are relative to `src/main/java/com/kakum/lodge/` unless they start wit
 | | |
 | --- | --- |
 | **Problem** | Controllers must not leak domain classes, so the API contract and the model can evolve separately. |
-| **Selected approach** | Controllers accept `BookingRequest`/`CabinRequest` and return `BookingResponse`, `CabinResponse`, `BookingEventResponse` (records). Services convert with static `toResponse`/`toEventResponse` methods. |
+| **Selected approach** | Controllers accept `BookingRequest`/`CabinRequest` and return `BookingResponse`, `CabinResponse`, `BookingEventResponse` (records). `BookingMapper` and `CabinMapper` (package `mapper`) convert entities to responses, so the services hold only business rules. `BookingMapper` also masks phones in history snapshots. |
 | **Alternatives considered** | Returning `Booking` directly (exposes internals, couples the JSON to the model); a mapping library (a dependency for a handful of fields). |
 | **Reason** | Explicit, compile-checked mapping; the original request DTOs are unchanged. |
 | **Trade-offs** | A few lines of mapping code per type. |
-| **Files** | `dto/*.java`, `service/BookingService.java`, `service/CabinService.java` |
+| **Files** | `dto/*.java`, `mapper/BookingMapper.java`, `mapper/CabinMapper.java`; test `BookingMapperTest` |
 
 ## 14. Injected `Clock`
 
@@ -185,14 +185,14 @@ All paths are relative to `src/main/java/com/kakum/lodge/` unless they start wit
 | **Trade-offs** | `ApiError.timestamp` still uses `Instant.now()` (pre-existing, not time-sensitive). |
 | **Files** | `config/ClockConfig.java`, `service/IdempotencyRegistry.java`, `service/BookingService.java`, `src/test/java/com/kakum/lodge/support/MutableClock.java` |
 
-## 15. No new interfaces or frameworks, and minimal logging
+## 15. One interface where change is announced, no frameworks, and minimal logging
 
 | | |
 | --- | --- |
 | **Problem** | The lab assesses SOLID and maintainability; unnecessary abstraction is itself a defect. |
 | **Selected approach** | Concrete classes with constructor injection. Each new class has one job (`CabinLockRegistry`, `BookingLocks`, `IdempotencyRegistry`, `BookingPriceCalculator`, `BookingHistoryRepository`). `BookingLocks` was split out of `BookingService` after the final review, so the service states the booking rules and `BookingLocks` decides which cabin locks a write needs and retries when a booking moves. No dependencies were added (REST Assured was already in the POM and is now used). Logging is limited to one ERROR line, with stack trace, for an unexpected exception (`GlobalExceptionHandler.unexpected`): business errors are returned to the caller as 4xx, and wider logging would risk writing guest names, phone numbers or idempotency keys to logs. |
-| **Alternatives considered** | Interfaces for every service and repository; a pricing strategy hierarchy; Spring Retry for the lock retry; structured logging. |
-| **Reason** | Each would add code without a second implementation or a current need. Tests substitute components by subclassing where needed (`ServiceFixture`). |
+| **Alternatives considered** | Interfaces for every service and repository; Spring Retry for the lock retry; structured logging. |
+| **Reason** | Each would add code without a second implementation or a current need. Pricing is the exception: the business has announced seasonal rates, so `NightlyRatePolicy` has a known second implementation (decision 10). Tests substitute components by subclassing where needed (`ServiceFixture`). |
 | **Trade-offs** | Swapping in a database later means changing the repositories; there is no interface seam yet. Operators see no log line for a 409 caused by retry exhaustion. |
 | **Files** | whole `src/main` |
 

@@ -759,6 +759,8 @@ Phase 2 followed the Phase 2 brief where it refined this design:
 | History privacy | Full snapshots | History responses mask the phone to its last 4 characters; the booking endpoint still shows it in full | Code review |
 | Seed data | In repository constructors | `src/main/resources/seed-data.json`, loaded at start-up by `config/SeedData`, seed prices from the calculator | Code review |
 | Money format and missing fields | Not specified | `nightlyRate` stored and returned with 2 decimals; `guests` and `sleeps` are boxed so `{}` reports every missing field, not only the first number | Final marking |
+| Pricing seam | `protected nightlyRateFor` | `NightlyRatePolicy` interface with `FlatNightlyRate`; seasonal pricing is a new policy class | SOLID review |
+| Published spec | Runtime only | Committed `docs/openapi.json`, kept in sync by `OpenApiSnapshotTest` | SOLID review |
 | Availability search | Not in scope | New `GET /api/cabins/available?checkIn=&checkOut=&guests=`: free cabins with a price quote; missing query parameters return `ApiError` | Improvement beyond the brief |
 
 Details and reasons are in `docs/IMPLEMENTATION_DECISIONS.md`.
