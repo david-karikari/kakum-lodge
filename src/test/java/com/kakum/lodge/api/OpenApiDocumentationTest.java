@@ -53,6 +53,9 @@ class OpenApiDocumentationTest {
                         hasItem("checkIn")))
                 .andExpect(jsonPath("$.paths['/api/cabins/available'].get.responses['400']").exists())
                 .andExpect(jsonPath("$.paths['/api/cabins/{id}'].put.responses['409']").exists())
-                .andExpect(jsonPath("$.components.schemas.CabinAvailabilityResponse.properties.totalPrice").exists());
+                .andExpect(jsonPath("$.components.schemas.CabinAvailabilityResponse.properties.totalPrice").exists())
+                .andExpect(jsonPath("$.components.schemas.BookingRequest.properties.guestName.maxLength").value(100))
+                .andExpect(jsonPath("$.components.schemas.BookingRequest.properties.phone.maxLength").value(30))
+                .andExpect(jsonPath("$.components.schemas.CabinRequest.properties.name.maxLength").value(100));
     }
 }
