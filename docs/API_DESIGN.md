@@ -34,10 +34,10 @@ On every endpoint: `405` (with `Allow`) for an unsupported method, `415` (with `
 
 **Bodies.**
 
-- `CabinRequest = {name ≤ 100 chars, sleeps ≥ 1, nightlyRate ≥ 0.00 with at most 2 decimals}`; `CabinResponse = {id, name, sleeps, nightlyRate}`.
-- `BookingRequest = {cabinId, checkIn, checkOut, guests ≥ 1, guestName ≤ 100 chars, phone ≤ 30 chars}`, all required.
+- `CabinRequest = {name ≤ 100 chars, sleeps ≥ 1, nightlyRate > 0 with at most 2 decimals}`; `CabinResponse = {id, name, sleeps, nightlyRate}`.
+- `BookingRequest = {cabinId, checkIn, checkOut, guests ≥ 1, guestName ≤ 100 chars, phone ≤ 30 chars of digits, spaces and + ( ) - . /}`, all required.
 - `BookingResponse = {id, cabinId, checkIn, checkOut, guests, guestName, phone, nights, totalPrice}`. `nights` and `totalPrice` are the only fields added to the original response.
-- `BookingEventResponse = {eventId, bookingId, type: CREATED | UPDATED | CANCELLED, occurredAt, before, after}`.
+- `BookingEventResponse = {eventId, bookingId, type: CREATED | UPDATED | CANCELLED, occurredAt, before, after}`. `before` and `after` are `BookingResponse` snapshots with the phone masked to its last 4 characters.
 - `CabinAvailabilityResponse = {cabinId, name, sleeps, nights, totalPrice}`.
 - `ApiError = {timestamp, status, error, message, fields}` for every error. `fields` names the offending field, for example `{"guestName": "must be at most 100 characters"}`, and is `{}` when no single field is at fault.
 
@@ -50,10 +50,15 @@ On every endpoint: `405` (with `Allow`) for an unsupported method, `415` (with `
 | Capacity | `guests` ≤ the cabin's `sleeps`. |
 | Idempotency | Keys are 1–255 characters, kept in memory for `lodge.idempotency.ttl` (default 24 h). Same key and equal body → replay. Same key and different body → 409. Failed requests store nothing. Concurrent requests with one key wait for the first and replay its result. Keys are global, not per client, so clients should use a fresh UUID per booking attempt. |
 | Price | Sum of each night's rate when booked, stored on the booking. A rate change never alters an existing booking. An update re-prices only if the cabin or dates change. |
-| History | Append-only, with immutable before/after snapshots. Seeded bookings start with empty history. |
+| History | Append-only, with immutable before/after snapshots; phone masked in responses. Event ids increase in the order events were recorded across all bookings. Seeded bookings start with empty history. |
 | Concurrency | One lock per cabin around check-then-write, taken in ascending order. Changes to existing bookings use read-lock-recheck-retry, up to 10 attempts, then 409. Single JVM only. |
 
-**Compatibility.** The original paths, verbs, status codes and `ApiError` shape are unchanged, and the original tests pass unmodified. Intentional changes are additive (new fields, endpoints and an optional header) or stricter (input limits, JSON only, `409` for capacity cuts), and are listed in the appendices.
+**Compatibility.** The original paths, verbs, status codes and `ApiError` shape are unchanged, and the original tests pass unmodified. Intentional changes are additive (new fields, endpoints and an optional header) or stricter (input limits, phone characters, rates above 0, JSON only, `409` for capacity cuts), and are listed in the appendices.
+
+**Known risks.** There is no authentication or authorisation. Any caller can list bookings, which show guest names and full phone numbers, and read any booking's history. History snapshots mask phone numbers to their last 4 digits but keep guest names, since a dispute needs to know who the booking was for. Ids are sequential and easy to guess. All state is in memory and in one process. These risks are accepted for the lab and listed first among future improvements in HANDOVER §10.
+
+**Routing note.** `/api/cabins/available` is a literal path, and Spring prefers a literal path over the pattern `/api/cabins/{id}`, so `available` is never parsed as a cabin id. A request without parameters gets `400` asking for `checkIn` and `checkOut`; a test checks this.
+
 
 ---
 
@@ -749,6 +754,9 @@ Phase 2 followed the Phase 2 brief where it refined this design:
 | Media types | Not specified | Endpoints declare `application/json` for requests and responses; YAML (available through springdoc's dependency) is refused with 415/406; errors are always JSON | Final review |
 | Idempotency-key scope | Not specified | Documented as global, not per client; clients use a fresh UUID per booking attempt | Final review |
 | Lock orchestration | `CabinLocks` component (§6.4) | Cabin locking in `concurrency/CabinLockRegistry`; which locks a booking write needs, and the recheck-retry loop, in `service/BookingLocks` | Final review |
+| Phone and rate rules | Length only; rate ≥ 0 | `phone` may hold only digits, spaces and `+ ( ) - . /`; `nightlyRate` must be greater than 0 | Code review |
+| History privacy | Full snapshots | History responses mask the phone to its last 4 characters; the booking endpoint still shows it in full | Code review |
+| Seed data | In repository constructors | `src/main/resources/seed-data.json`, loaded at start-up by `config/SeedData`, seed prices from the calculator | Code review |
 | Availability search | Not in scope | New `GET /api/cabins/available?checkIn=&checkOut=&guests=`: free cabins with a price quote; missing query parameters return `ApiError` | Improvement beyond the brief |
 
 Details and reasons are in `docs/IMPLEMENTATION_DECISIONS.md`.

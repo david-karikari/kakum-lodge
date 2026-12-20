@@ -45,8 +45,8 @@ All under `src/main/java/com/kakum/lodge/`.
 | `model` | Immutable domain objects | `Booking`, `Cabin`, `BookingEvent`, `BookingEventType` |
 | `repository` | In-memory storage | `BookingRepository` (active bookings), `CabinRepository`, `BookingHistoryRepository` (append-only) |
 | `exception` | Typed business errors | `NotFoundException` (404), `BadRequestException` (400, optional `fields`), `ConflictException` (409) |
-| `web` | Error mapping to `ApiError` | `GlobalExceptionHandler` |
-| `config` | Beans and API metadata | `ClockConfig` (`Clock.systemUTC()`), `OpenApiConfig` |
+| `web` | Error body and error mapping | `ApiError`, `GlobalExceptionHandler` |
+| `config` | Beans, API metadata and seed data | `ClockConfig` (`Clock.systemUTC()`), `OpenApiConfig`, `SeedData` (loads `src/main/resources/seed-data.json` at start-up) |
 
 ## 4. Important classes
 
@@ -56,10 +56,12 @@ All under `src/main/java/com/kakum/lodge/`.
 | `service/BookingLocks` | `forNewBooking(cabinId, write)` locks the booking's cabin. `forExistingBooking(id, targetCabinId, write)` implements read-lock-recheck-retry for update and cancel: lock the current (and target) cabin, re-read, retry if the booking moved, at most `MAX_LOCK_ATTEMPTS = 10` times, then 409. |
 | `concurrency/CabinLockRegistry` | `withCabinLocks(ids, action)`: locks distinct cabin ids in ascending order, runs the action, unlocks in reverse in `finally`. Lock objects are never removed. |
 | `service/IdempotencyRegistry` | `createOnce(key, request, creator)`: striped per-key lock (64 stripes); replays the stored response for an equal request, 409 for a different one, stores only successful creations; entries expire after `lodge.idempotency.ttl`. |
-| `service/BookingPriceCalculator` | `totalFor(cabin, in, out)`: sums `nightlyRateFor(cabin, night)` per night, `BigDecimal`, 2 decimals `HALF_UP`. Seasonal pricing goes in `nightlyRateFor`. |
+| `service/BookingPriceCalculator` | `totalFor(cabin, in, out)`: sums `nightlyRateFor(cabin, night)` per night, `BigDecimal`, 2 decimals `HALF_UP`. Seasonal pricing goes in `nightlyRateFor`, which is `protected` so it can be overridden. |
 | `repository/BookingHistoryRepository` | `append` (atomic, immutable per-booking list, global increasing `eventId`) and `findByBookingId`. No update or delete. |
 | `service/CabinService` | Cabin CRUD. `update` takes the cabin lock (rate changes coordinate with pricing) and returns 409 if `sleeps` would drop below an existing booking's guests; `delete` returns 409 while the cabin has active bookings. |
-| `service/AvailabilityService` | `findAvailable(in, out, guests)`: the same date checks as a booking (`BookingService.checkStayDates`), then the cabins that sleep enough guests and have no overlapping booking, priced with `BookingPriceCalculator`, cheapest first. Read-only and lock-free (a snapshot). |
+| `service/StayDates` | `check(in, out)`: check-out after check-in, at most `MAX_NIGHTS = 365` nights (400). Shared by bookings and availability search. |
+| `config/SeedData` | Loads the demo cabins and bookings from `seed-data.json` at start-up; seeded bookings are priced with `BookingPriceCalculator`. Repositories start empty. |
+| `service/AvailabilityService` | `findAvailable(in, out, guests)`: the same date checks as a booking (`StayDates.check`), then the cabins that sleep enough guests and have no overlapping booking, priced with `BookingPriceCalculator`, cheapest first. Read-only and lock-free (a snapshot). |
 | `web/GlobalExceptionHandler` | Maps the three business exceptions, Bean Validation, malformed JSON, path/query type errors and missing query parameters to `ApiError`, and also 405 (with `Allow`), 415 (with `Accept`), 406, unknown URLs (404) and unexpected exceptions (generic 500, logged with the stack trace). |
 
 ## 5. API endpoints
@@ -88,10 +90,10 @@ All under `src/main/java/com/kakum/lodge/`.
 | Overlap | Stays are `[checkIn, checkOut)`. Overlap iff `a.checkIn < b.checkOut && b.checkIn < a.checkOut`. Back-to-back stays are allowed. An overlap is 409, and a rejected update leaves the booking unchanged. |
 | Dates | `checkOut` must be after `checkIn` (400), and the stay may be at most 365 nights (400, `fields.checkOut`). Past dates are accepted (deferred, see §9). |
 | Capacity | `guests` ≥ 1 (Bean Validation) and ≤ the cabin's `sleeps` (400, `fields.guests`). |
-| Input limits | `guestName` and cabin `name` at most 100 characters, `phone` at most 30, `nightlyRate` at most 2 decimal places (400, field named). |
+| Input limits | `guestName` and cabin `name` at most 100 characters, `phone` at most 30 characters of digits, spaces and `+ ( ) - . /`, `nightlyRate` greater than 0 with at most 2 decimal places (400, field named). |
 | Idempotency | Optional `Idempotency-Key` (1–255 characters, not blank, otherwise 400). The same key and an equal body replay the original 201. The same key with a different body is 409. Failures don't use up the key. Keys are remembered for `lodge.idempotency.ttl`. Keys are global, not per client: clients should send a fresh UUID per booking attempt. |
 | Pricing | `totalPrice` = the sum of the nightly rate for each night, fixed when the booking is made. A cabin rate change doesn't alter existing bookings. An update re-prices only when the cabin or dates change. |
-| History | CREATED / UPDATED / CANCELLED events with before/after snapshots and a UTC timestamp, oldest first. They stay available after cancellation. Seeded bookings start with empty history. Failed or replayed requests record nothing. |
+| History | CREATED / UPDATED / CANCELLED events with before/after snapshots and a UTC timestamp, oldest first. They stay available after cancellation. Seeded bookings start with empty history. Failed or replayed requests record nothing. Responses mask the phone to its last 4 characters. Event ids increase in recording order across all bookings (one append lock). |
 | Cabins | A cabin with active bookings can't be deleted (409). Its `sleeps` can't be lowered below the guests of an existing booking (409), so stored bookings always satisfy the capacity rule. |
 | Availability | `GET /api/cabins/available` lists cabins with `sleeps` ≥ `guests` (default 1) and no booking overlapping the stay, cheapest first, each with `nights` and the `totalPrice` a booking would get now. A snapshot: booking a listed cabin can still return 409 if someone else got there first. |
 | Media types | Requests and responses are `application/json` only (415 for another body type, 406 when only another response type is accepted). |
@@ -105,13 +107,13 @@ All under `src/main/java/com/kakum/lodge/`.
 | `springdoc.swagger-ui.path` | `/swagger-ui.html` | |
 | `lodge.idempotency.ttl` | `PT24H` | Not set in `application.properties`; the default is in `IdempotencyRegistry`. It must be positive, or startup fails. |
 
-Constants in code: `BookingService.MAX_NIGHTS = 365`, `BookingLocks.MAX_LOCK_ATTEMPTS = 10`, `IdempotencyRegistry.MAX_KEY_LENGTH = 255`, 64 idempotency lock stripes.
+Constants in code: `StayDates.MAX_NIGHTS = 365`, `BookingLocks.MAX_LOCK_ATTEMPTS = 10`, `IdempotencyRegistry.MAX_KEY_LENGTH = 255`, 64 idempotency lock stripes.
 
 ## 8. Running and testing
 
 ```bash
 ./mvnw spring-boot:run      # http://localhost:8080, Swagger UI at /swagger-ui.html
-./mvnw test                 # 157 tests
+./mvnw test                 # 173 tests
 ```
 
 These need JDK 21 in `JAVA_HOME`. On Windows, use `mvnw.cmd`. Details, single-test commands and example requests are in [TESTING_GUIDE.md](TESTING_GUIDE.md).
@@ -121,8 +123,8 @@ These need JDK 21 in `JAVA_HOME`. On Windows, use `mvnw.cmd`. Details, single-te
 - **In memory only.** Cabins, bookings, history and idempotency keys are lost on restart, and seed data comes back. A booking confirmed before a restart is gone afterwards; a client retrying it with the same key simply creates it again.
 - **Single JVM.** Locks and the idempotency registry live in one process. Running two instances would allow overlapping and duplicate bookings.
 - **Not transactional.** A booking write and its history event are kept consistent under the cabin lock, with best-effort undo. Because reads take no lock, a reader can briefly see a change that is then undone.
-- **No authentication or authorisation.** Any caller can read every booking and its history, including guest names and phone numbers. Ids are sequential.
-- **Personal data retention.** History keeps name and phone in every snapshot for the life of the process. The idempotency registry keeps them for the TTL.
+- **No authentication or authorisation.** Any caller can read every booking (guest name and full phone number) and its history (guest name, phone masked to the last 4 digits). Ids are sequential. This is the main risk before real use.
+- **Personal data retention.** History keeps name and phone in every snapshot for the life of the process (the phone is masked only in responses). The idempotency registry keeps them for the TTL.
 - **Past check-in dates are accepted.** This is deferred (Q-9), because the unchangeable original test books fixed January 2027 dates.
 - **Stays longer than 365 nights** must be split.
 - **Minimal logging.** Only unexpected exceptions are logged (ERROR, with stack trace). A 409 caused by lock-retry exhaustion is not logged.

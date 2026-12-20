@@ -26,7 +26,7 @@ All paths are relative to `src/main/java/com/kakum/lodge/` unless they start wit
 | 16 | How is the project built? | Maven wrapper; baseline commit first | Builds with only a JDK; changes are reviewable |
 | 17 | Past check-in dates? | Still accepted (deferred) | The unchangeable original test uses fixed 2027 dates |
 | 18 | Improvement beyond the brief | Availability search with price quotes | Answers the desk's real question with the booking's own rules |
-| 19 | How much input is accepted? | Names ≤ 100, phone ≤ 30 characters; money in whole cents | Bounded storage and correct money; 400 names the field |
+| 19 | How much input is accepted? | Names ≤ 100; phone ≤ 30 characters of digits and separators; rates > 0 in whole cents | Bounded storage, no free text, correct money; 400 names the field |
 | 20 | Which content types? | `application/json` only, declared on every endpoint | The documented contract is the only accepted one |
 
 ---
@@ -113,7 +113,7 @@ All paths are relative to `src/main/java/com/kakum/lodge/` unless they start wit
 | | |
 | --- | --- |
 | **Problem** | Cancelling erased a booking and updates overwrote previous values (requirement 3). |
-| **Selected approach** | `BookingHistoryRepository` appends a `BookingEvent(eventId, bookingId, type, occurredAt, before, after)` for every CREATED, UPDATED and CANCELLED. `before`/`after` are the immutable `Booking` objects themselves. Each booking's events are an immutable list replaced atomically with `ConcurrentHashMap.compute`; `eventId` comes from one `AtomicLong`, so ids are unique and increase across all bookings. Exposed read-only at `GET /api/bookings/{id}/history` (Q-1). Seeded bookings start with an empty history (Q-6). |
+| **Selected approach** | `BookingHistoryRepository` appends a `BookingEvent(eventId, bookingId, type, occurredAt, before, after)` for every CREATED, UPDATED and CANCELLED. `before`/`after` are the immutable `Booking` objects themselves. Each booking's events are an immutable list, replaced as a whole. Appends take one lock, so the event id is assigned and the event stored as a single step: ids are unique and follow the order events were recorded across all bookings. Reads take no lock. Exposed read-only at `GET /api/bookings/{id}/history` (Q-1). Seeded bookings start with an empty history (Q-6). Responses mask the phone to its last 4 characters, because history is readable without authentication and keeps cancelled bookings. |
 | **Alternatives considered** | A status column on bookings (soft delete; changes existing endpoints); event sourcing (rebuild bookings from events: far more than needed). |
 | **Reason** | Existing endpoints keep their exact behaviour; history is complete and cannot be edited (no update or delete method exists). |
 | **Trade-offs** | History grows for the life of the process and keeps personal data. |
@@ -146,11 +146,11 @@ All paths are relative to `src/main/java/com/kakum/lodge/` unless they start wit
 | | |
 | --- | --- |
 | **Problem** | The Phase 3 review found that an unbounded stay was priced night by night *under the cabin lock*: a year-100000 check-out held the lock for 4.3 s; a far larger one was saved but returned 500 and broke `GET /api/bookings`. |
-| **Selected approach** | `BookingService.MAX_NIGHTS = 365`; `checkRequest` rejects longer stays with `400 "Stay is too long"`, `fields.checkOut`, before any lock is taken. |
+| **Selected approach** | `StayDates.MAX_NIGHTS = 365`; `checkRequest` rejects longer stays with `400 "Stay is too long"`, `fields.checkOut`, before any lock is taken. |
 | **Alternatives considered** | Pricing outside the lock (the cabin's rate could change between pricing and saving); capping only the year (a typo like 2207 would still be accepted). |
 | **Reason** | Removes the denial-of-service and overflow in one small rule; real lodge stays are far shorter. |
 | **Trade-offs** | Stays longer than a year must be split. The limit is a constant, not configuration. |
-| **Files** | `service/BookingService.java` (`MAX_NIGHTS`, `checkRequest`); tests `BookingServiceTest$StayLength`, `BookingRulesApiTest.aStayLongerThan365NightsIs400AndIsNotStored` |
+| **Files** | `service/StayDates.java` (`MAX_NIGHTS`, `check`), `service/BookingService.java` (`checkRequest`); tests `BookingServiceTest$StayLength`, `BookingRulesApiTest.aStayLongerThan365NightsIs400AndIsNotStored` |
 
 ## 12. Capacity and cabin deletion rules (Q-4, Q-5)
 
@@ -223,7 +223,7 @@ All paths are relative to `src/main/java/com/kakum/lodge/` unless they start wit
 | | |
 | --- | --- |
 | **Problem** | To find a free cabin for a caller's dates and party size, the front desk had to try bookings one cabin at a time until one did not return `409`, and could not quote a price before a booking existed. |
-| **Selected approach** | `GET /api/cabins/available?checkIn=&checkOut=&guests=` (guests defaults to 1). `AvailabilityService` applies the booking's own date checks (`BookingService.checkStayDates`, shared so the messages match), keeps cabins with `sleeps ≥ guests` and no active booking overlapping `[checkIn, checkOut)` (`Booking.overlaps`), quotes each with `BookingPriceCalculator.totalFor`, and sorts cheapest first, then by id. Missing or unreadable query parameters return `ApiError` with the parameter in `fields`. |
+| **Selected approach** | `GET /api/cabins/available?checkIn=&checkOut=&guests=` (guests defaults to 1). `AvailabilityService` applies the booking's own date checks (`StayDates.check`, a small shared rule, so the messages match and neither service depends on the other), keeps cabins with `sleeps ≥ guests` and no active booking overlapping `[checkIn, checkOut)` (`Booking.overlaps`), quotes each with `BookingPriceCalculator.totalFor`, and sorts cheapest first, then by id. Missing or unreadable query parameters return `ApiError` with the parameter in `fields`. |
 | **Alternatives considered** | Query parameters on `GET /api/cabins` (would change the response of an existing endpoint); a per-cabin calendar endpoint (answers "when is cabin 2 free", not the caller's question); taking cabin locks for a consistent multi-cabin view (slows bookings for no real gain, since the result can be stale a moment later anyway); a separate pricing rule for quotes (would drift from the booking price). |
 | **Reason** | It removes trial-and-error bookings and gives the desk a price to quote, using exactly the rules that bookings use, so a quote is the price the booking gets and seasonal pricing reaches quotes with no extra work. |
 | **Trade-offs** | A snapshot: a listed cabin can be booked by someone else before the client books it; the booking then returns the usual `409`. Lock-free reads can momentarily include a write that is being undone (see Limitations). Work is proportional to bookings × cabins, fine at lodge scale. `/api/cabins/available` is a literal path next to `/api/cabins/{id}`; Spring matches the literal first, and a test checks the existing cabin endpoints still work. |
@@ -234,10 +234,10 @@ All paths are relative to `src/main/java/com/kakum/lodge/` unless they start wit
 | | |
 | --- | --- |
 | **Problem** | `guestName`, `phone` and a cabin `name` had no length limit, so arbitrarily large strings were stored and copied into every history snapshot and into the idempotency registry. A `nightlyRate` such as `100.005` was accepted, although money is kept to 2 decimal places. |
-| **Selected approach** | Bean Validation on the request DTOs: `@Size(max = 100)` on `guestName` and cabin `name`, `@Size(max = 30)` on `phone`, `@Digits(integer = 7, fraction = 2)` on `nightlyRate`. Violations are the usual `400` "Invalid request" with the field named, e.g. `{"guestName":"must be at most 100 characters"}`. The limits are constants on the records and appear in OpenAPI as `maxLength`. |
-| **Alternatives considered** | Truncating silently (loses data without telling the client); rounding the rate (changes what the client asked for); a phone-number pattern (front desks write numbers in many formats). |
-| **Reason** | Bounded memory and history size, and prices that are always whole cents, with a clear error instead of a surprise. |
-| **Trade-offs** | A request contract change: inputs that were accepted before now get `400`. The limits are generous (100 characters for a name, 30 for a phone with spaces and an extension), and no seeded or original-test value is affected. |
+| **Selected approach** | Bean Validation on the request DTOs: `@Size(max = 100)` on `guestName` and cabin `name`, `@Size(max = 30)` and `@Pattern` (digits, spaces and `+ ( ) - . /`, starting with `+` or a digit) on `phone`, `@Digits(integer = 7, fraction = 2)` and `@DecimalMin("0.00", inclusive = false)` on `nightlyRate`. Violations are the usual `400` "Invalid request" with the field named, e.g. `{"guestName":"must be at most 100 characters"}`. The limits are constants on the records and appear in OpenAPI as `maxLength`. |
+| **Alternatives considered** | Truncating silently (loses data without telling the client); rounding the rate (changes what the client asked for); a strict E.164 phone format (front desks write numbers in many formats, so the pattern allows the usual separators but no letters or other text). |
+| **Reason** | Bounded memory and history size, no free text stored and echoed back as a phone number, no accidental free cabins, and prices that are always whole cents, with a clear error instead of a surprise. |
+| **Trade-offs** | A request contract change: inputs that were accepted before now get `400`. The limits are generous (100 characters for a name, 30 for a phone with spaces and separators), and no seeded or original-test value is affected. Phone extensions written with letters (`ext. 12`) are rejected. |
 | **Files** | `dto/BookingRequest.java`, `dto/CabinRequest.java`; tests `src/test/java/com/kakum/lodge/api/InputLimitsApiTest.java`, `OpenApiDocumentationTest` |
 
 ## 20. JSON only, declared on every endpoint (final review)

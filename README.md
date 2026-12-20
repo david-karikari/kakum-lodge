@@ -21,11 +21,13 @@ On top of the starter project it adds the lab's booking rules, without changing 
   Keys are global, not per client, so use a fresh UUID for each booking attempt.
 - **Booking history.** Creation, updates and cancellation are recorded with before/after values at
   `GET /api/bookings/{id}/history`, including for cancelled bookings. Seeded bookings start with an empty history.
+  History shows phone numbers masked to their last 4 digits (`******4567`); the booking itself shows the full number.
 - **Agreed price.** Bookings include `nights` and `totalPrice` (each night at the cabin's rate when booked,
   `BigDecimal`). A rate change doesn't alter existing bookings. An update re-prices only if its cabin or dates
-  change. Seasonal pricing needs a change to one method (`BookingPriceCalculator.nightlyRateFor`).
+  change. Seasonal pricing needs a change to one method (`BookingPriceCalculator.nightlyRateFor`, `protected` so it can be overridden).
 - **Validation.** Guests may not exceed the cabin's `sleeps` (`400`). A stay may be at most 365 nights (`400`).
-  Guest and cabin names are at most 100 characters, phone numbers at most 30, and nightly rates whole cents (`400`).
+  Guest and cabin names are at most 100 characters. Phone numbers are at most 30 characters of digits, spaces and
+  `+ ( ) - . /`. Nightly rates must be greater than 0, in whole cents (`400`).
   A cabin with active bookings can't be deleted (`409`), and its `sleeps` can't drop below the guests of an
   existing booking (`409`).
 - **Concurrency.** Writes are coordinated with one lock per cabin, taken in a fixed order, so concurrent
@@ -46,7 +48,7 @@ The included Maven wrapper downloads Maven 3.10.1 on first use, so only JDK 21 (
 
 ```bash
 ./mvnw spring-boot:run      # starts the API on http://localhost:8080   (Windows: mvnw.cmd spring-boot:run)
-./mvnw test                 # runs all 157 tests                         (Windows: mvnw.cmd test)
+./mvnw test                 # runs all 173 tests                         (Windows: mvnw.cmd test)
 ./mvnw test -Dtest=LockRetryTest     # one test class
 ```
 
@@ -125,7 +127,8 @@ Everything is held in memory and coordinated with JVM-local locks. Bookings, his
 lost on restart, and none of the guarantees above hold across several application instances. History is
 written under the same lock as the booking change and the change is reverted if recording fails, but this is
 not a database transaction: for a moment, a reader may see a change that is then reverted. There is no
-authentication, history keeps guest names and phone numbers, and past check-in dates are accepted. What the
+authentication, so any caller can read bookings (with guest names and phone numbers) and their history (names,
+with phone numbers masked); this is a known risk to address before real use. Past check-in dates are accepted. What the
 tests do not cover is listed in [docs/TESTING_GUIDE.md](docs/TESTING_GUIDE.md#8-what-the-tests-do-not-cover).
 
 ## Documentation
