@@ -11,6 +11,7 @@ import com.kakum.lodge.repository.BookingRepository;
 import com.kakum.lodge.repository.CabinRepository;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -21,10 +22,13 @@ public class BookingService {
 
     private final BookingRepository bookings;
     private final CabinRepository cabins;
+    private final BookingPriceCalculator priceCalculator;
 
-    public BookingService(BookingRepository bookings, CabinRepository cabins) {
+    public BookingService(BookingRepository bookings, CabinRepository cabins,
+                          BookingPriceCalculator priceCalculator) {
         this.bookings = bookings;
         this.cabins = cabins;
+        this.priceCalculator = priceCalculator;
     }
 
     public List<BookingResponse> list(Long cabinId) {
@@ -39,19 +43,20 @@ public class BookingService {
         Cabin cabin = findCabin(r.cabinId());
         checkCapacity(cabin, r.guests());
         ensureNoOverlap(r.cabinId(), r.checkIn(), r.checkOut(), null);
+        BigDecimal totalPrice = priceCalculator.totalFor(cabin, r.checkIn(), r.checkOut());
         Booking saved = bookings.save(new Booking(null, r.cabinId(), r.checkIn(), r.checkOut(),
-                r.guests(), r.guestName(), r.phone()));
+                r.guests(), r.guestName(), r.phone(), totalPrice));
         return toResponse(saved);
     }
 
     public BookingResponse update(Long id, BookingRequest r) {
-        find(id);
+        Booking current = find(id);
         checkRequest(r);
         Cabin cabin = findCabin(r.cabinId());
         checkCapacity(cabin, r.guests());
         ensureNoOverlap(r.cabinId(), r.checkIn(), r.checkOut(), id);
         Booking saved = bookings.save(new Booking(id, r.cabinId(), r.checkIn(), r.checkOut(),
-                r.guests(), r.guestName(), r.phone()));
+                r.guests(), r.guestName(), r.phone(), priceForUpdate(current, cabin, r)));
         return toResponse(saved);
     }
 
@@ -93,6 +98,13 @@ public class BookingService {
                 });
     }
 
+    /** Keeps the agreed price unless the stay itself (cabin or dates) changes; then prices at today's rate. */
+    private BigDecimal priceForUpdate(Booking current, Cabin targetCabin, BookingRequest r) {
+        return current.isSameStay(r.cabinId(), r.checkIn(), r.checkOut())
+                ? current.getTotalPrice()
+                : priceCalculator.totalFor(targetCabin, r.checkIn(), r.checkOut());
+    }
+
     private Booking find(Long id) {
         return bookings.findById(id).orElseThrow(() -> new NotFoundException("Booking " + id + " not found"));
     }
@@ -103,6 +115,7 @@ public class BookingService {
 
     static BookingResponse toResponse(Booking b) {
         return new BookingResponse(b.getId(), b.getCabinId(), b.getCheckIn(), b.getCheckOut(),
-                b.getGuests(), b.getGuestName(), b.getPhone());
+                b.getGuests(), b.getGuestName(), b.getPhone(),
+                BookingPriceCalculator.nights(b.getCheckIn(), b.getCheckOut()), b.getTotalPrice());
     }
 }
