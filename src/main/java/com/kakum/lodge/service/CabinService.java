@@ -5,6 +5,7 @@ import com.kakum.lodge.dto.CabinRequest;
 import com.kakum.lodge.dto.CabinResponse;
 import com.kakum.lodge.exception.ConflictException;
 import com.kakum.lodge.exception.NotFoundException;
+import com.kakum.lodge.mapper.CabinMapper;
 import com.kakum.lodge.model.Booking;
 import com.kakum.lodge.model.Cabin;
 import com.kakum.lodge.repository.BookingRepository;
@@ -26,12 +27,12 @@ public class CabinService {
         this.cabinLocks = cabinLocks;
     }
 
-    public List<CabinResponse> list() { return cabins.findAll().stream().map(CabinService::toResponse).toList(); }
+    public List<CabinResponse> list() { return cabins.findAll().stream().map(CabinMapper::toResponse).toList(); }
 
-    public CabinResponse get(Long id) { return toResponse(find(id)); }
+    public CabinResponse get(Long id) { return CabinMapper.toResponse(find(id)); }
 
-    public CabinResponse create(CabinRequest r) {
-        return toResponse(cabins.save(new Cabin(null, r.name(), r.sleeps(), r.nightlyRate())));
+    public CabinResponse create(CabinRequest request) {
+        return CabinMapper.toResponse(cabins.save(new Cabin(null, request.name(), request.sleeps(), request.nightlyRate())));
     }
 
     /**
@@ -40,16 +41,16 @@ public class CabinService {
      * Capacity cannot drop below the largest party already booked into the cabin (409);
      * those bookings would otherwise break the capacity rule and could no longer be edited.
      */
-    public CabinResponse update(Long id, CabinRequest r) {
+    public CabinResponse update(Long id, CabinRequest request) {
         find(id);
         return cabinLocks.withCabinLock(id, () -> {
             find(id);
             int largestParty = bookings.findByCabinId(id).stream().mapToInt(Booking::getGuests).max().orElse(0);
-            if (r.sleeps() < largestParty) {
+            if (request.sleeps() < largestParty) {
                 throw new ConflictException("Cabin " + id + " has a booking for " + largestParty
                         + " guests; sleeps cannot be lower than " + largestParty);
             }
-            return toResponse(cabins.save(new Cabin(id, r.name(), r.sleeps(), r.nightlyRate())));
+            return CabinMapper.toResponse(cabins.save(new Cabin(id, request.name(), request.sleeps(), request.nightlyRate())));
         });
     }
 
@@ -68,9 +69,5 @@ public class CabinService {
 
     private Cabin find(Long id) {
         return cabins.findById(id).orElseThrow(() -> new NotFoundException("Cabin " + id + " not found"));
-    }
-
-    static CabinResponse toResponse(Cabin c) {
-        return new CabinResponse(c.getId(), c.getName(), c.getSleeps(), c.getNightlyRate());
     }
 }

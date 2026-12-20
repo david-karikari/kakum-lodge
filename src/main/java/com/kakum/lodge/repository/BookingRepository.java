@@ -36,8 +36,8 @@ public class BookingRepository {
 
     public Optional<Booking> findById(Long id) { return Optional.ofNullable(store.get(id)); }
 
-    public synchronized Booking save(Booking b) {
-        Booking saved = b.getId() != null ? b : b.withId(++lastId);
+    public synchronized Booking save(Booking booking) {
+        Booking saved = booking.getId() != null ? booking : booking.withId(++lastId);
         lastId = Math.max(lastId, saved.getId());
         Booking previous = store.put(saved.getId(), saved);
         byCabin.computeIfAbsent(saved.getCabinId(), id -> new ConcurrentSkipListMap<>()).put(saved.getId(), saved);

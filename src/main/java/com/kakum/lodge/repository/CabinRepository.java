@@ -27,10 +27,10 @@ public class CabinRepository {
 
     public boolean existsById(Long id) { return store.containsKey(id); }
 
-    public synchronized Cabin save(Cabin c) {
-        Long id = c.getId() != null ? c.getId() : ++lastId;
+    public synchronized Cabin save(Cabin cabin) {
+        Long id = cabin.getId() != null ? cabin.getId() : ++lastId;
         lastId = Math.max(lastId, id);
-        Cabin saved = new Cabin(id, c.getName(), c.getSleeps(), c.getNightlyRate());
+        Cabin saved = new Cabin(id, cabin.getName(), cabin.getSleeps(), cabin.getNightlyRate());
         store.put(id, saved);
         return saved;
     }
