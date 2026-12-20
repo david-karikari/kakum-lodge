@@ -9,6 +9,7 @@ import com.kakum.lodge.repository.CabinRepository;
 import com.kakum.lodge.service.AvailabilityService;
 import com.kakum.lodge.service.BookingLocks;
 import com.kakum.lodge.service.BookingPriceCalculator;
+import com.kakum.lodge.service.FlatNightlyRate;
 import com.kakum.lodge.service.BookingService;
 import com.kakum.lodge.service.CabinService;
 import com.kakum.lodge.service.IdempotencyRegistry;
@@ -49,11 +50,11 @@ public class ServiceFixture {
         this.bookings = bookings;
         this.history = history;
         this.locks = locks;
-        new SeedData(cabins, bookings, new BookingPriceCalculator()).load();
-        this.bookingService = new BookingService(bookings, cabins, new BookingPriceCalculator(), new BookingLocks(bookings, locks),
+        new SeedData(cabins, bookings, new BookingPriceCalculator(new FlatNightlyRate())).load();
+        this.bookingService = new BookingService(bookings, cabins, new BookingPriceCalculator(new FlatNightlyRate()), new BookingLocks(bookings, locks),
                 idempotency, history, clock);
         this.cabinService = new CabinService(cabins, bookings, locks);
-        this.availabilityService = new AvailabilityService(cabins, bookings, new BookingPriceCalculator());
+        this.availabilityService = new AvailabilityService(cabins, bookings, new BookingPriceCalculator(new FlatNightlyRate()));
     }
 
     public static BookingRequest request(long cabinId, String checkIn, String checkOut, int guests) {

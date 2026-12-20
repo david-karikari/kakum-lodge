@@ -5,6 +5,7 @@ import com.kakum.lodge.model.Cabin;
 import com.kakum.lodge.repository.BookingRepository;
 import com.kakum.lodge.repository.CabinRepository;
 import com.kakum.lodge.service.BookingPriceCalculator;
+import com.kakum.lodge.service.FlatNightlyRate;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
@@ -20,7 +21,7 @@ class SeedDataTest {
         CabinRepository cabins = new CabinRepository();
         BookingRepository bookings = new BookingRepository();
 
-        new SeedData(cabins, bookings, new BookingPriceCalculator()).load();
+        new SeedData(cabins, bookings, new BookingPriceCalculator(new FlatNightlyRate())).load();
 
         assertThat(cabins.findAll()).extracting(Cabin::getId, Cabin::getName, Cabin::getSleeps)
                 .containsExactly(

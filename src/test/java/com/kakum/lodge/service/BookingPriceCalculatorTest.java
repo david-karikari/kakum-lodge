@@ -10,7 +10,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class BookingPriceCalculatorTest {
 
-    private final BookingPriceCalculator calculator = new BookingPriceCalculator();
+    private final BookingPriceCalculator calculator = new BookingPriceCalculator(new FlatNightlyRate());
     private final LocalDate dec20 = LocalDate.of(2026, 12, 20);
 
     @Test
@@ -57,18 +57,15 @@ class BookingPriceCalculatorTest {
     }
 
     @Test
-    void seasonalPricingOnlyNeedsToOverrideNightlyRateFor() {
-        BookingPriceCalculator weekendSurcharge = new BookingPriceCalculator() {
-            @Override
-            protected BigDecimal nightlyRateFor(Cabin cabin, LocalDate night) {
-                boolean weekend = night.getDayOfWeek().getValue() >= 6;
-                return weekend ? cabin.getNightlyRate().add(new BigDecimal("100.00")) : cabin.getNightlyRate();
-            }
-        };
+    void seasonalPricingIsANewRatePolicyWithNoChangeToTheCalculator() {
+        NightlyRatePolicy weekendSurcharge = (cabin, night) -> night.getDayOfWeek().getValue() >= 6
+                ? cabin.getNightlyRate().add(new BigDecimal("100.00"))
+                : cabin.getNightlyRate();
+        BookingPriceCalculator seasonal = new BookingPriceCalculator(weekendSurcharge);
         Cabin cabin = new Cabin(1L, "Canopy", 2, new BigDecimal("650.00"));
 
         // Thu 2027-01-07 to Sun 2027-01-10: Thu, Fri at 650.00; Sat at 750.00.
-        assertThat(weekendSurcharge.totalFor(cabin, LocalDate.of(2027, 1, 7), LocalDate.of(2027, 1, 10)))
+        assertThat(seasonal.totalFor(cabin, LocalDate.of(2027, 1, 7), LocalDate.of(2027, 1, 10)))
                 .isEqualByComparingTo("2050.00");
     }
 }

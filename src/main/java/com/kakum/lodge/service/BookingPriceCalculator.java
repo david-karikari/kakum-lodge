@@ -9,30 +9,29 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 
 /**
- * Prices a stay night by night over {@code [checkIn, checkOut)}.
- * <p>
- * Every night currently costs the cabin's nightly rate. Seasonal pricing only needs to override or change
- * {@link #nightlyRateFor(Cabin, LocalDate)}, which is {@code protected} for that reason; summing per night already
- * handles stays that cross a season boundary.
+ * Prices a stay night by night over {@code [checkIn, checkOut)}, asking the {@link NightlyRatePolicy} for
+ * each night. Summing per night already handles stays that cross a season boundary, so seasonal pricing is
+ * a new policy, not a change here.
  */
 @Component
 public class BookingPriceCalculator {
 
     static final int MONEY_SCALE = Cabin.MONEY_SCALE;
 
+    private final NightlyRatePolicy ratePolicy;
+
+    public BookingPriceCalculator(NightlyRatePolicy ratePolicy) {
+        this.ratePolicy = ratePolicy;
+    }
+
     public BigDecimal totalFor(Cabin cabin, LocalDate checkIn, LocalDate checkOut) {
         return checkIn.datesUntil(checkOut)
-                .map(night -> nightlyRateFor(cabin, night))
+                .map(night -> ratePolicy.rateFor(cabin, night))
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .setScale(MONEY_SCALE, RoundingMode.HALF_UP);
     }
 
     public static int nights(LocalDate checkIn, LocalDate checkOut) {
         return Math.toIntExact(ChronoUnit.DAYS.between(checkIn, checkOut));
-    }
-
-    /** The price of one night in {@code cabin}. The extension point for seasonal or date-based rates. */
-    protected BigDecimal nightlyRateFor(Cabin cabin, LocalDate night) {
-        return cabin.getNightlyRate();
     }
 }

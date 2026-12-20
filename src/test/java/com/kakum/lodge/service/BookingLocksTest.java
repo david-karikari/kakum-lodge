@@ -28,7 +28,7 @@ class BookingLocksTest {
 
     @BeforeEach
     void seed() {
-        new SeedData(new CabinRepository(), bookings, new BookingPriceCalculator()).load();
+        new SeedData(new CabinRepository(), bookings, new BookingPriceCalculator(new FlatNightlyRate())).load();
     }
 
     @Test
