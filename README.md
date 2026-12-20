@@ -50,10 +50,12 @@ Design and rationale: [docs/API_DESIGN.md](docs/API_DESIGN.md).
   stays are fine. A booking or update that shares a night with another booking of the same cabin gets
   `409 Conflict`; a rejected update leaves the booking unchanged.
 - **Capacity.** More guests than the cabin `sleeps` is `400` with `fields.guests`.
+- **Stay length.** A stay may be at most 365 nights; a longer one is `400` with `fields.checkOut`.
 - **Retry-safe creation.** `POST /api/bookings` accepts an optional `Idempotency-Key` header (1-255 characters,
   e.g. a UUID). Repeating the request with the same key and body returns the original `201` response and
   `Location` with `Idempotent-Replayed: true`, and creates nothing. The same key with a different body is `409`.
-  Failed requests do not use up the key. Keys are kept for 24 hours (`lodge.idempotency.ttl`).
+  Failed requests do not use up the key. Keys are kept for 24 hours (`lodge.idempotency.ttl`, which must be positive or the
+  application will not start).
 - **Agreed price.** Responses include `nights` and `totalPrice` (each night at the cabin's rate when booked).
   Changing a cabin's rate does not change existing bookings. Updating a booking re-prices it only if its cabin
   or dates change.
@@ -69,7 +71,7 @@ Design and rationale: [docs/API_DESIGN.md](docs/API_DESIGN.md).
 Everything is held in memory and coordinated with JVM-local locks. Bookings, history and idempotency keys are
 lost on restart, and none of the guarantees above hold across several application instances. History is
 written under the same lock as the booking change and the change is reverted if recording fails, but this is
-not a database transaction.
+not a database transaction: for a moment, a reader may see a change that is then reverted.
 
 ## What to hand in
 
