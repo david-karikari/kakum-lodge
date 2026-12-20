@@ -10,10 +10,12 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 import static com.kakum.lodge.support.BookingJson.booking;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -90,5 +92,19 @@ class InputLimitsApiTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fields.nightlyRate").value("must be greater than 0"));
         postCabin("Cheap", "0.01").andExpect(status().isCreated());
+    }
+
+    @Test
+    void nightlyRatesAreAlwaysReturnedWithTwoDecimalPlaces() throws Exception {
+        postCabin("Half", "800.5")
+                .andExpect(status().isCreated())
+                .andExpect(content().string(containsString("\"nightlyRate\":800.50")));
+        postCabin("Whole", "800")
+                .andExpect(status().isCreated())
+                .andExpect(content().string(containsString("\"nightlyRate\":800.00")));
+        mockMvc.perform(put("/api/cabins/1").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Canopy\",\"sleeps\":2,\"nightlyRate\":700}"))
+                .andExpect(content().string(containsString("\"nightlyRate\":700.00")));
+        mockMvc.perform(get("/api/cabins/4")).andExpect(content().string(containsString("\"nightlyRate\":800.50")));
     }
 }

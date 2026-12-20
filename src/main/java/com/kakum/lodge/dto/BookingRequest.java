@@ -13,6 +13,9 @@ import java.time.LocalDate;
  * A booking as sent by the front desk. Field-level rules are Bean Validation annotations; the rules that
  * compare fields or need the cabin (dates, stay length, capacity) are checked in {@code BookingService}
  * and only described here for the OpenAPI document.
+ * <p>
+ * {@code guests} is an {@code Integer}, not an {@code int}, so a missing or null value is reported by Bean
+ * Validation together with every other missing field, instead of stopping JSON parsing at the first one.
  */
 public record BookingRequest(
         @Schema(description = "Cabin to book; must exist (404 otherwise)", example = "3")
@@ -23,7 +26,7 @@ public record BookingRequest(
                 example = "2027-03-04")
         @NotNull LocalDate checkOut,
         @Schema(description = "At least 1 and at most the cabin's sleeps (400 otherwise)", example = "4")
-        @Min(1) int guests,
+        @NotNull @Min(1) Integer guests,
         @Schema(description = "At most " + BookingRequest.MAX_GUEST_NAME_LENGTH + " characters", example = "Ama Mensah")
         @NotBlank @Size(max = BookingRequest.MAX_GUEST_NAME_LENGTH,
                 message = "must be at most " + BookingRequest.MAX_GUEST_NAME_LENGTH + " characters") String guestName,

@@ -18,7 +18,7 @@ import java.time.temporal.ChronoUnit;
 @Component
 public class BookingPriceCalculator {
 
-    static final int MONEY_SCALE = 2;
+    static final int MONEY_SCALE = Cabin.MONEY_SCALE;
 
     public BigDecimal totalFor(Cabin cabin, LocalDate checkIn, LocalDate checkOut) {
         return checkIn.datesUntil(checkOut)

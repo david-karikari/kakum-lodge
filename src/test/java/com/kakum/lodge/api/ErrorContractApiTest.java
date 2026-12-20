@@ -47,8 +47,29 @@ class ErrorContractApiTest {
     void nullForANumberNamesTheField() throws Exception {
         var result = mockMvc.perform(post("/api/bookings").contentType(MediaType.APPLICATION_JSON).content("""
                 {"cabinId":1,"checkIn":"2027-03-01","checkOut":"2027-03-02","guests":null,"guestName":"X","phone":"1"}"""));
-        expectApiError(result, 400, "Malformed request body");
-        result.andExpect(jsonPath("$.fields.guests").exists());
+        expectApiError(result, 400, "Invalid request");
+        result.andExpect(jsonPath("$.fields.guests").value("must not be null"));
+    }
+
+    @Test
+    void anEmptyBookingBodyNamesEveryMissingField() throws Exception {
+        var result = mockMvc.perform(post("/api/bookings").contentType(MediaType.APPLICATION_JSON).content("{}"));
+        expectApiError(result, 400, "Invalid request");
+        result.andExpect(jsonPath("$.fields.cabinId").value("must not be null"))
+                .andExpect(jsonPath("$.fields.checkIn").value("must not be null"))
+                .andExpect(jsonPath("$.fields.checkOut").value("must not be null"))
+                .andExpect(jsonPath("$.fields.guests").value("must not be null"))
+                .andExpect(jsonPath("$.fields.guestName").exists())
+                .andExpect(jsonPath("$.fields.phone").exists());
+    }
+
+    @Test
+    void anEmptyCabinBodyNamesEveryMissingField() throws Exception {
+        var result = mockMvc.perform(post("/api/cabins").contentType(MediaType.APPLICATION_JSON).content("{}"));
+        expectApiError(result, 400, "Invalid request");
+        result.andExpect(jsonPath("$.fields.name").exists())
+                .andExpect(jsonPath("$.fields.sleeps").value("must not be null"))
+                .andExpect(jsonPath("$.fields.nightlyRate").exists());
     }
 
     @Test
