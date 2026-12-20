@@ -41,7 +41,7 @@ class HttpConcurrencyRestAssuredTest {
 
             List<Callable<Response>> tasks = IntStream.range(0, THREADS)
                     .mapToObj(i -> (Callable<Response>) () -> postBooking(body, key)).toList();
-            List<Response> responses = runTogether(tasks).stream().map(Outcome::value).toList();
+            List<Response> responses = valuesOf(runTogether(tasks));
 
             assertThat(responses).extracting(Response::statusCode).as("round %d", round).containsOnly(201);
             assertThat(responses).filteredOn(r -> r.header("Idempotent-Replayed") == null).hasSize(1);
@@ -63,12 +63,18 @@ class HttpConcurrencyRestAssuredTest {
                     .mapToObj(i -> (Callable<Response>) () -> postBooking(
                             booking(3, checkIn.plusDays(i % 3).toString(), checkIn.plusDays(4).toString(), 2), null))
                     .toList();
-            List<Response> responses = runTogether(tasks).stream().map(Outcome::value).toList();
+            List<Response> responses = valuesOf(runTogether(tasks));
 
             assertThat(responses).extracting(Response::statusCode).as("round %d", round).containsOnly(201, 409);
             assertThat(responses).filteredOn(r -> r.statusCode() == 201).hasSize(1);
             assertThat(bookingIdsInCabinBetween(3, checkIn, checkIn.plusDays(4))).hasSize(1);
         }
+    }
+
+    /** Fails with the thread's own exception (e.g. a connection error) rather than a confusing null later. */
+    private static List<Response> valuesOf(List<Outcome<Response>> outcomes) {
+        assertThat(outcomes).allSatisfy(o -> assertThat(o.error()).as("request failed with an exception").isNull());
+        return outcomes.stream().map(Outcome::value).toList();
     }
 
     private Response postBooking(String body, String idempotencyKey) {
