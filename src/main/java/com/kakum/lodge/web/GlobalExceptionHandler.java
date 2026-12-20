@@ -7,12 +7,14 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import tools.jackson.core.JacksonException;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -61,9 +63,19 @@ public class GlobalExceptionHandler {
     /** A path variable or query parameter cannot be converted, e.g. {@code /api/bookings/abc}. */
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ApiError> typeMismatch(MethodArgumentTypeMismatchException ex) {
+        if (ex.getRequiredType() == LocalDate.class) {
+            return build(HttpStatus.BAD_REQUEST, "Invalid request",
+                    Map.of(ex.getName(), "must be a date in YYYY-MM-DD format"));
+        }
         String expected = ex.getRequiredType() == null ? "value" : ex.getRequiredType().getSimpleName();
         return build(HttpStatus.BAD_REQUEST, "Invalid request",
                 Map.of(ex.getName(), "must be a valid " + expected));
+    }
+
+    /** A required query parameter is absent, e.g. {@code /api/cabins/available} without {@code checkIn}. */
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<ApiError> missingParameter(MissingServletRequestParameterException ex) {
+        return build(HttpStatus.BAD_REQUEST, "Invalid request", Map.of(ex.getParameterName(), "is required"));
     }
 
     /** The JSON property path Jackson was reading when it failed (e.g. {@code checkIn}), or empty if unknown. */

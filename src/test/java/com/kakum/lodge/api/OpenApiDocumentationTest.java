@@ -47,6 +47,12 @@ class OpenApiDocumentationTest {
                         containsString("at most 365 nights")))
                 .andExpect(jsonPath("$.components.schemas.BookingRequest.properties.guests.description",
                         containsString("sleeps")))
-                .andExpect(jsonPath("$.components.schemas.ApiError").exists());
+                .andExpect(jsonPath("$.components.schemas.ApiError").exists())
+                .andExpect(jsonPath("$.paths['/api/cabins/available'].get.operationId").value("findAvailableCabins"))
+                .andExpect(jsonPath("$.paths['/api/cabins/available'].get.parameters[*].name",
+                        hasItem("checkIn")))
+                .andExpect(jsonPath("$.paths['/api/cabins/available'].get.responses['400']").exists())
+                .andExpect(jsonPath("$.paths['/api/cabins/{id}'].put.responses['409']").exists())
+                .andExpect(jsonPath("$.components.schemas.CabinAvailabilityResponse.properties.totalPrice").exists());
     }
 }

@@ -184,10 +184,15 @@ public class BookingService {
         if (!cabins.existsById(r.cabinId())) {
             throw new NotFoundException("Cabin " + r.cabinId() + " not found");
         }
-        if (!r.checkOut().isAfter(r.checkIn())) {
+        checkStayDates(r.checkIn(), r.checkOut());
+    }
+
+    /** The stay rules shared by bookings and availability searches: check-out after check-in, at most MAX_NIGHTS. */
+    static void checkStayDates(LocalDate checkIn, LocalDate checkOut) {
+        if (!checkOut.isAfter(checkIn)) {
             throw new BadRequestException("Check-out must be after check-in");
         }
-        if (ChronoUnit.DAYS.between(r.checkIn(), r.checkOut()) > MAX_NIGHTS) {
+        if (ChronoUnit.DAYS.between(checkIn, checkOut) > MAX_NIGHTS) {
             throw new BadRequestException("Stay is too long",
                     Map.of("checkOut", "must be at most " + MAX_NIGHTS + " nights after check-in"));
         }
