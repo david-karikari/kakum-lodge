@@ -8,6 +8,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -76,7 +77,23 @@ class ErrorContractApiTest {
     }
 
     @Test
-    void unsupportedMethodKeepsTheDefault405() throws Exception {
-        mockMvc.perform(patch("/api/bookings/1")).andExpect(status().isMethodNotAllowed());
+    void anUnsupportedMethodIs405ApiErrorWithTheAllowHeader() throws Exception {
+        var result = mockMvc.perform(patch("/api/bookings/1"));
+        expectApiError(result, 405, "Method PATCH is not supported for this URL");
+        result.andExpect(jsonPath("$.error").value("Method Not Allowed"))
+                .andExpect(header().string("Allow", containsString("PUT")))
+                .andExpect(header().string("Allow", containsString("DELETE")));
+    }
+
+    @Test
+    void anUnsupportedContentTypeIs415ApiErrorWithTheAcceptHeader() throws Exception {
+        var result = mockMvc.perform(post("/api/bookings").contentType(MediaType.TEXT_PLAIN).content("hello"));
+        expectApiError(result, 415, "Content type 'text/plain' is not supported; send application/json");
+        result.andExpect(header().string("Accept", containsString("application/json")));
+    }
+
+    @Test
+    void anUnknownUrlIs404ApiError() throws Exception {
+        expectApiError(mockMvc.perform(get("/api/nope")), 404, "No endpoint GET /api/nope");
     }
 }

@@ -3,14 +3,23 @@ package com.kakum.lodge.web;
 import com.kakum.lodge.exception.BadRequestException;
 import com.kakum.lodge.exception.ConflictException;
 import com.kakum.lodge.exception.NotFoundException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.ErrorResponse;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 import tools.jackson.core.JacksonException;
 
 import java.time.Instant;
@@ -21,12 +30,14 @@ import java.util.Objects;
 import java.util.stream.Collectors;
 
 /**
- * Maps application and request errors to the existing {@link ApiError} body. Its shape
+ * Maps every error the API returns to the existing {@link ApiError} body. Its shape
  * ({@code timestamp, status, error, message, fields}) is part of the API contract and is unchanged.
- * Errors not handled here (for example 405 and 415) keep Spring Boot's default handling.
+ * Unexpected exceptions become a generic 500 whose details are logged, never returned to the client.
  */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     public record ApiError(Instant timestamp, int status, String error, String message, Map<String, String> fields) {}
 
@@ -78,6 +89,44 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.BAD_REQUEST, "Invalid request", Map.of(ex.getParameterName(), "is required"));
     }
 
+    /** 405, keeping the standard {@code Allow} header so clients can see which methods the URL supports. */
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ApiError> methodNotAllowed(HttpRequestMethodNotSupportedException ex) {
+        return build(HttpStatus.METHOD_NOT_ALLOWED, "Method " + ex.getMethod() + " is not supported for this URL",
+                Map.of(), ex.getHeaders());
+    }
+
+    /** 415, keeping the standard {@code Accept} header that lists the supported content types. */
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ApiError> unsupportedMediaType(HttpMediaTypeNotSupportedException ex) {
+        MediaType sent = ex.getContentType();
+        String message = sent == null
+                ? "Content type is missing; send application/json"
+                : "Content type '" + sent.getType() + "/" + sent.getSubtype() + "' is not supported; send application/json";
+        return build(HttpStatus.UNSUPPORTED_MEDIA_TYPE, message, Map.of(), ex.getHeaders());
+    }
+
+    /** A URL that matches no endpoint. */
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ApiError> noEndpoint(NoResourceFoundException ex) {
+        return build(HttpStatus.NOT_FOUND, "No endpoint " + ex.getHttpMethod() + " /" + ex.getResourcePath(), Map.of());
+    }
+
+    /**
+     * Anything else. Framework errors that carry their own status (e.g. 406) keep it; every other exception is
+     * a bug, so it is logged with its stack trace and the client gets a generic 500 without internal details.
+     */
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<ApiError> unexpected(Exception ex) {
+        if (ex instanceof ErrorResponse framework) {
+            String detail = framework.getBody().getDetail();
+            return build(framework.getStatusCode(), detail == null ? "Request could not be processed" : detail,
+                    Map.of(), framework.getHeaders());
+        }
+        log.error("Unexpected error while handling a request", ex);
+        return build(HttpStatus.INTERNAL_SERVER_ERROR, "Unexpected error; please try again later", Map.of());
+    }
+
     /** The JSON property path Jackson was reading when it failed (e.g. {@code checkIn}), or empty if unknown. */
     private static String jsonFieldPath(Throwable ex) {
         for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
@@ -92,7 +141,14 @@ public class GlobalExceptionHandler {
     }
 
     private ResponseEntity<ApiError> build(HttpStatus status, String message, Map<String, String> fields) {
-        return ResponseEntity.status(status)
-                .body(new ApiError(Instant.now(), status.value(), status.getReasonPhrase(), message, fields));
+        return build(status, message, fields, HttpHeaders.EMPTY);
+    }
+
+    private ResponseEntity<ApiError> build(HttpStatusCode status, String message, Map<String, String> fields,
+                                           HttpHeaders headers) {
+        HttpStatus known = HttpStatus.resolve(status.value());
+        String reason = known == null ? "Error" : known.getReasonPhrase();
+        return ResponseEntity.status(status).headers(headers)
+                .body(new ApiError(Instant.now(), status.value(), reason, message, fields));
     }
 }
