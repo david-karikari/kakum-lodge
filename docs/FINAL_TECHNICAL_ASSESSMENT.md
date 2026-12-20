@@ -378,9 +378,9 @@ Checked against the Phase 4 acceptance criteria:
 | API documentation accurate | Yes: checked live against `/v3/api-docs` and Swagger UI |
 | Setup instructions work | Yes: `./mvnw -o clean test` and `mvnw.cmd -v` run on JDK 21 |
 | Known limitations documented | Yes: README, HANDOVER, here |
-| Git status clean except retained user changes | Yes, apart from the Java 25 upgrade agent's uncommitted `pom.xml`/`README.md` edits, retained as you asked |
+| Git status clean except retained user changes | Yes. The Java 25 upgrade agent's uncommitted `pom.xml`/`README.md` edits were later discarded on request; the project stays on Java 21. |
 | Defence guide matches the code | Yes: cited classes and test names were checked against the source |
 
-**Why "with minor limitations" and not "ready":** the solution still has the inherent limits of the lab's in-memory, single-process design (§15, items 1–3). It also has documented but unaddressed items that would matter in production: no authentication, personal data retention, no input length limits, and past dates accepted.
+**Why "with minor limitations" and not "ready":** the solution still has the inherent limits of the lab's in-memory, single-process design (§15, items 1–3). It also has documented but unaddressed items that would matter in production: no authentication, personal data retention, no input length limit**Java version:** the Java 25 upgrade agent's uncommitted edits were discarded on request, so the project, the README and all the evidence above are for Java 21.
 
-**Before submission, decide on the Java 25 upgrade.** Its uncommitted change to `pom.xml` sets Java 25, while all the evidence above is for Java 21, the version the lab and README require. If it is committed, the full suite must be rerun on Java 25.
+**Addendum (final acceptance audit):** `docs/FINAL_ACCEPTANCE_AUDIT.md` re-verified this work independently and found one further defect, AUD-1: lowering a cabin's `sleeps` below an existing booking's guests was accepted, and that booking could then no longer be edited. It is now fixed: such a cabin update returns 409, covered by 4 new tests (128 in total). The test counts above are the Phase 4 figures.ite must be rerun on Java 25.

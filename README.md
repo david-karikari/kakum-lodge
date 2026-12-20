@@ -24,7 +24,8 @@ On top of the starter project it adds the lab's booking rules, without changing 
   `BigDecimal`). A rate change doesn't alter existing bookings. An update re-prices only if its cabin or dates
   change. Seasonal pricing needs a change to one method (`BookingPriceCalculator.nightlyRateFor`).
 - **Validation.** Guests may not exceed the cabin's `sleeps` (`400`). A stay may be at most 365 nights (`400`).
-  A cabin with active bookings can't be deleted (`409`).
+  A cabin with active bookings can't be deleted (`409`), and its `sleeps` can't drop below the guests of an
+  existing booking (`409`).
 - **Concurrency.** Writes are coordinated with one lock per cabin, taken in a fixed order, so concurrent
   requests can't double-book a cabin and different cabins are booked in parallel.
 - **Consistent errors.** Every `400`/`404`/`409` uses the `ApiError` body
@@ -37,7 +38,7 @@ The included Maven wrapper downloads Maven 3.10.1 on first use, so only JDK 21 (
 
 ```bash
 ./mvnw spring-boot:run      # starts the API on http://localhost:8080   (Windows: mvnw.cmd spring-boot:run)
-./mvnw test                 # runs all 124 tests                         (Windows: mvnw.cmd test)
+./mvnw test                 # runs all 128 tests                         (Windows: mvnw.cmd test)
 ./mvnw test -Dtest=LockRetryTest     # one test class
 ```
 
@@ -80,7 +81,7 @@ authentication, history keeps guest names and phone numbers, and past check-in d
 | [docs/TECHNICAL_DEFENCE_GUIDE.md](docs/TECHNICAL_DEFENCE_GUIDE.md) | Plain-language explanations for the live review |
 | [docs/FINAL_TECHNICAL_ASSESSMENT.md](docs/FINAL_TECHNICAL_ASSESSMENT.md) | Final compliance matrix, test evidence and verdict |
 | [docs/API_DESIGN.md](docs/API_DESIGN.md) | Phase 1 design and approved decisions |
-| [docs/EXISTING_SYSTEM_ASSESSMENT.md](docs/EXISTING_SYSTEM_ASSESSMENT.md), [docs/INDEPENDENT_ASSESSMENT.md](docs/INDEPENDENT_ASSESSMENT.md) | Phase 0 and Phase 3 assessments |
+| [docs/EXISTING_SYSTEM_ASSESSMENT.md](docs/EXISTING_SYSTEM_ASSESSMENT.md), [docs/PHASE_3_INDEPENDENT_ASSESSMENT.md](docs/PHASE_3_INDEPENDENT_ASSESSMENT.md) | Phase 0 and Phase 3 assessments |
 
 ## What to hand in
 

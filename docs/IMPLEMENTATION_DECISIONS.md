@@ -132,11 +132,11 @@ All paths are relative to `src/main/java/com/kakum/lodge/` unless they start wit
 | | |
 | --- | --- |
 | **Problem** | Guests were never checked against `sleeps`; deleting a cabin orphaned its bookings. |
-| **Selected approach** | More guests than `sleeps` → `400`, `fields.guests` (checked under the cabin lock against the current cabin). Deleting a cabin that still has active bookings → `409`. |
+| **Selected approach** | More guests than `sleeps` → `400`, `fields.guests` (checked under the cabin lock against the current cabin). Deleting a cabin that still has active bookings → `409`. Lowering a cabin's `sleeps` below the largest party already booked into it → `409` (added after the final acceptance audit, AUD-1: otherwise those bookings broke the capacity rule and could no longer be edited). The check runs under the same cabin lock as booking writes, so a capacity cut and a large booking can't both succeed. |
 | **Alternatives considered** | Leaving both as they were; cascading cancellation of the cabin's bookings. |
 | **Reason** | Approved in Phase 1; both prevent invalid data with a clear status. |
 | **Trade-offs** | Visible behaviour changes, listed in the README. |
-| **Files** | `service/BookingService.java` (`checkCapacity`), `service/CabinService.java` (`delete`); tests `BookingServiceTest$Capacity`, `BookingRulesApiTest` |
+| **Files** | `service/BookingService.java` (`checkCapacity`), `service/CabinService.java` (`update`, `delete`); tests `BookingServiceTest$Capacity`, `BookingRulesApiTest`, `BookingConcurrencyTest.aCapacityCutRacingWithALargeBookingNeverLeavesTheCabinOverbooked` |
 
 ## 13. DTOs at the boundary, domain objects inside
 

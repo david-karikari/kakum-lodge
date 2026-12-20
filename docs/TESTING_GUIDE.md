@@ -45,14 +45,14 @@ The document lists all 11 operations with their real status codes (200/201/204/4
 ## 4. Run the tests
 
 ```bash
-./mvnw test                 # all 124 tests (≈ 1 minute)
+./mvnw test                 # all 128 tests (≈ 1 minute)
 ./mvnw clean test           # from a clean build
 ```
 
 Expected ending:
 
 ```
-[INFO] Tests run: 124, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Tests run: 128, Failures: 0, Errors: 0, Skipped: 0
 [INFO] BUILD SUCCESS
 ```
 
@@ -73,9 +73,9 @@ In PowerShell keep the single quotes around patterns containing `$` or `#`.
 | --- | --- | --- |
 | Original regression tests (unchanged since the baseline) | `BookingApiTest` (9), `CabinApiTest` (5) | MockMvc |
 | Unit | `BookingOverlapTest` (15), `BookingPriceCalculatorTest` (6), `CabinLockRegistryTest` (6), `IdempotencyRegistryTest` (10), `BookingHistoryRepositoryTest` (5) | no |
-| Service (real components wired by hand in `support/ServiceFixture`) | `BookingServiceTest` (24: Overlaps 6, Capacity 2, StayLength 4, Pricing 5, History 6, Compensation 1), `LockRetryTest` (3) | no |
-| Concurrency | `BookingConcurrencyTest` (8) | no |
-| API integration | `BookingRulesApiTest` (9), `BookingIdempotencyApiTest` (7), `BookingHistoryAndPricingApiTest` (7), `ErrorContractApiTest` (7), `OpenApiDocumentationTest` (1) | MockMvc |
+| Service (real components wired by hand in `support/ServiceFixture`) | `BookingServiceTest` (26: Overlaps 6, Capacity 4, StayLength 4, Pricing 5, History 6, Compensation 1), `LockRetryTest` (3) | no |
+| Concurrency | `BookingConcurrencyTest` (9) | no |
+| API integration | `BookingRulesApiTest` (10), `BookingIdempotencyApiTest` (7), `BookingHistoryAndPricingApiTest` (7), `ErrorContractApiTest` (7), `OpenApiDocumentationTest` (1) | MockMvc |
 | Real HTTP concurrency | `HttpConcurrencyRestAssuredTest` (2) | embedded Tomcat on a random port + REST Assured |
 
 ## 5. How the concurrency tests work
@@ -213,6 +213,13 @@ GET /api/bookings/abc → 400 {"message":"Invalid request","fields":{"id":"must 
 
 ```
 DELETE /api/cabins/2 → 409 {"message":"Cabin 2 has active bookings and cannot be deleted", …}
+```
+
+**Cabin capacity cut below an existing booking** (seed booking 1 has 3 guests in cabin 2)
+
+```
+PUT /api/cabins/2 {"name":"Riverside","sleeps":2,"nightlyRate":900.00}
+→ 409 {"message":"Cabin 2 has a booking for 3 guests; sleeps cannot be lower than 3", …}
 ```
 
 ### PowerShell equivalents

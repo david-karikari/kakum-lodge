@@ -56,7 +56,7 @@ All under `src/main/java/com/kakum/lodge/`.
 | `service/IdempotencyRegistry` | `createOnce(key, request, creator)`: striped per-key lock (64 stripes); replays the stored response for an equal request, 409 for a different one, stores only successful creations; entries expire after `lodge.idempotency.ttl`. |
 | `service/BookingPriceCalculator` | `totalFor(cabin, in, out)`: sums `nightlyRateFor(cabin, night)` per night, `BigDecimal`, 2 decimals `HALF_UP`. Seasonal pricing goes in `nightlyRateFor`. |
 | `repository/BookingHistoryRepository` | `append` (atomic, immutable per-booking list, global increasing `eventId`) and `findByBookingId`. No update or delete. |
-| `service/CabinService` | Cabin CRUD. `update` takes the cabin lock (rate changes coordinate with pricing); `delete` returns 409 while the cabin has active bookings. |
+| `service/CabinService` | Cabin CRUD. `update` takes the cabin lock (rate changes coordinate with pricing) and returns 409 if `sleeps` would drop below an existing booking's guests; `delete` returns 409 while the cabin has active bookings. |
 | `web/GlobalExceptionHandler` | Maps the three business exceptions, Bean Validation, malformed JSON and path/query type errors to `ApiError`. 405/415 keep Spring's default body. |
 
 ## 5. API endpoints
@@ -66,7 +66,7 @@ All under `src/main/java/com/kakum/lodge/`.
 | GET | `/api/cabins` | 200 | — |
 | GET | `/api/cabins/{id}` | 200 | 400 (bad id), 404 |
 | POST | `/api/cabins` | 201 + `Location` | 400 |
-| PUT | `/api/cabins/{id}` | 200 | 400, 404 |
+| PUT | `/api/cabins/{id}` | 200 | 400, 404, 409 (`sleeps` below an existing booking's guests) |
 | DELETE | `/api/cabins/{id}` | 204 | 400, 404, 409 (has active bookings) |
 | GET | `/api/bookings?cabinId=` | 200 | 400 (bad cabinId) |
 | GET | `/api/bookings/{id}` | 200 | 400, 404 (unknown or cancelled) |
@@ -87,7 +87,7 @@ All under `src/main/java/com/kakum/lodge/`.
 | Idempotency | Optional `Idempotency-Key` (1–255 characters, not blank, otherwise 400). The same key and an equal body replay the original 201. The same key with a different body is 409. Failures don't use up the key. Keys are remembered for `lodge.idempotency.ttl`. |
 | Pricing | `totalPrice` = the sum of the nightly rate for each night, fixed when the booking is made. A cabin rate change doesn't alter existing bookings. An update re-prices only when the cabin or dates change. |
 | History | CREATED / UPDATED / CANCELLED events with before/after snapshots and a UTC timestamp, oldest first. They stay available after cancellation. Seeded bookings start with empty history. Failed or replayed requests record nothing. |
-| Cabins | A cabin with active bookings can't be deleted (409). |
+| Cabins | A cabin with active bookings can't be deleted (409). Its `sleeps` can't be lowered below the guests of an existing booking (409), so stored bookings always satisfy the capacity rule. |
 | Errors | `ApiError {timestamp, status, error, message, fields}`. Conflict messages name the cabin and dates, never another guest's details. |
 
 ## 7. Configuration
@@ -104,7 +104,7 @@ Constants in code: `BookingService.MAX_NIGHTS = 365`, `BookingService.MAX_LOCK_A
 
 ```bash
 ./mvnw spring-boot:run      # http://localhost:8080, Swagger UI at /swagger-ui.html
-./mvnw test                 # 124 tests
+./mvnw test                 # 128 tests
 ```
 
 These need JDK 21 in `JAVA_HOME`. On Windows, use `mvnw.cmd`. Details, single-test commands and example requests are in [TESTING_GUIDE.md](TESTING_GUIDE.md).
@@ -142,5 +142,5 @@ In rough order of value:
 - `docs/` holds the phase reports:
   - [EXISTING_SYSTEM_ASSESSMENT.md](EXISTING_SYSTEM_ASSESSMENT.md) (Phase 0)
   - [API_DESIGN.md](API_DESIGN.md) (Phase 1 design and approved decisions, with an appendix on Phase 2 deviations)
-  - [INDEPENDENT_ASSESSMENT.md](INDEPENDENT_ASSESSMENT.md) (Phase 3 review and defect fixes)
+  - [PHASE_3_INDEPENDENT_ASSESSMENT.md](PHASE_3_INDEPENDENT_ASSESSMENT.md) (Phase 3 review and defect fixes)
   - [FINAL_TECHNICAL_ASSESSMENT.md](FINAL_TECHNICAL_ASSESSMENT.md), [IMPLEMENTATION_DECISIONS.md](IMPLEMENTATION_DECISIONS.md), [TESTING_GUIDE.md](TESTING_GUIDE.md), [TECHNICAL_DEFENCE_GUIDE.md](TECHNICAL_DEFENCE_GUIDE.md) (Phase 4)

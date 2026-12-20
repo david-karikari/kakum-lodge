@@ -686,3 +686,15 @@ Phase 2 followed the Phase 2 brief where it refined this design:
 | Response fields | `totalPrice` | `nights` and `totalPrice` |
 | Cabin rate update | No lock | Takes the cabin lock, like booking writes |
 | History append failure | Not specified | The write is reverted and the error propagates (best-effort compensation, not a transaction) |
+
+## Appendix — Later changes (Phase 3, Phase 4, final acceptance audit)
+
+| Topic | This design (Phase 1) | As implemented | Source |
+| --- | --- | --- | --- |
+| Maximum stay | Not specified | At most 365 nights; longer → `400`, `fields.checkOut`, checked before any lock | Phase 3 (DEF-1) |
+| Idempotency TTL | 24 h, configurable | Non-positive `lodge.idempotency.ttl` fails at startup | Phase 3 (DEF-2) |
+| OpenAPI statuses | Listed per endpoint | Every 400/409 the code can return is annotated | Phase 3 (DEF-3) |
+| Maven wrapper (Q-12) | Optional | Added (`mvnw`, `mvnw.cmd`) | Phase 4 |
+| Cabin capacity reduction | Not specified | `PUT /api/cabins/{id}` returns `409` if `sleeps` would drop below the guests of an existing booking | Final acceptance audit (AUD-1) |
+
+Details and reasons are in `docs/IMPLEMENTATION_DECISIONS.md`.
