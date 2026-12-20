@@ -2,17 +2,22 @@ package com.kakum.lodge.service;
 
 import com.kakum.lodge.concurrency.CabinLockRegistry;
 import com.kakum.lodge.dto.BookingRequest;
+import com.kakum.lodge.dto.BookingEventResponse;
 import com.kakum.lodge.dto.BookingResponse;
 import com.kakum.lodge.exception.BadRequestException;
 import com.kakum.lodge.exception.ConflictException;
 import com.kakum.lodge.exception.NotFoundException;
 import com.kakum.lodge.model.Booking;
+import com.kakum.lodge.model.BookingEvent;
+import com.kakum.lodge.model.BookingEventType;
 import com.kakum.lodge.model.Cabin;
+import com.kakum.lodge.repository.BookingHistoryRepository;
 import com.kakum.lodge.repository.BookingRepository;
 import com.kakum.lodge.repository.CabinRepository;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -38,15 +43,19 @@ public class BookingService {
     private final BookingPriceCalculator priceCalculator;
     private final CabinLockRegistry cabinLocks;
     private final IdempotencyRegistry idempotency;
+    private final BookingHistoryRepository history;
+    private final Clock clock;
 
     public BookingService(BookingRepository bookings, CabinRepository cabins,
                           BookingPriceCalculator priceCalculator, CabinLockRegistry cabinLocks,
-                          IdempotencyRegistry idempotency) {
+                          IdempotencyRegistry idempotency, BookingHistoryRepository history, Clock clock) {
         this.bookings = bookings;
         this.cabins = cabins;
         this.priceCalculator = priceCalculator;
         this.cabinLocks = cabinLocks;
         this.idempotency = idempotency;
+        this.history = history;
+        this.clock = clock;
     }
 
     public List<BookingResponse> list(Long cabinId) {
@@ -55,6 +64,18 @@ public class BookingService {
     }
 
     public BookingResponse get(Long id) { return toResponse(find(id)); }
+
+    /**
+     * The booking's history, oldest first. Works for cancelled bookings too. A booking that exists but has
+     * never changed since start-up (the seeded ones) has an empty history; an id never seen is a 404.
+     */
+    public List<BookingEventResponse> history(Long id) {
+        List<BookingEvent> events = history.findByBookingId(id);
+        if (events.isEmpty() && bookings.findById(id).isEmpty()) {
+            throw new NotFoundException("Booking " + id + " not found");
+        }
+        return events.stream().map(BookingService::toEventResponse).toList();
+    }
 
     /**
      * Creates a booking. With an {@code idempotencyKey} (the optional Idempotency-Key header), a repeat of an
@@ -76,6 +97,8 @@ public class BookingService {
             BigDecimal totalPrice = priceCalculator.totalFor(cabin, r.checkIn(), r.checkOut());
             Booking saved = bookings.save(new Booking(null, r.cabinId(), r.checkIn(), r.checkOut(),
                     r.guests(), r.guestName(), r.phone(), totalPrice));
+            recordOrUndo(saved.getId(), BookingEventType.CREATED, null, saved,
+                    () -> bookings.deleteById(saved.getId()));
             return toResponse(saved);
         });
     }
@@ -89,6 +112,7 @@ public class BookingService {
             ensureNoOverlap(r.cabinId(), r.checkIn(), r.checkOut(), id);
             Booking saved = bookings.save(new Booking(id, r.cabinId(), r.checkIn(), r.checkOut(),
                     r.guests(), r.guestName(), r.phone(), priceForUpdate(current, cabin, r)));
+            recordOrUndo(id, BookingEventType.UPDATED, current, saved, () -> bookings.save(current));
             return toResponse(saved);
         });
     }
@@ -96,9 +120,25 @@ public class BookingService {
     /** Cancels the booking: it leaves the active bookings, freeing its nights. */
     public void delete(Long id) {
         underBookingLocks(id, null, current -> {
+            // History first: if recording fails, the booking has not been removed.
+            history.append(id, BookingEventType.CANCELLED, clock.instant(), current, null);
             bookings.deleteById(id);
             return Boolean.TRUE;
         });
+    }
+
+    /**
+     * Appends the history event for a write that has just been applied. If the append fails, the write is
+     * reverted with {@code undo} and the failure propagates, so the caller never reports success without
+     * history. This is a best-effort compensation under the cabin lock, not a database transaction.
+     */
+    private void recordOrUndo(Long bookingId, BookingEventType type, Booking before, Booking after, Runnable undo) {
+        try {
+            history.append(bookingId, type, clock.instant(), before, after);
+        } catch (RuntimeException e) {
+            undo.run();
+            throw e;
+        }
     }
 
     /**
@@ -171,6 +211,12 @@ public class BookingService {
 
     private Cabin findCabin(Long cabinId) {
         return cabins.findById(cabinId).orElseThrow(() -> new NotFoundException("Cabin " + cabinId + " not found"));
+    }
+
+    static BookingEventResponse toEventResponse(BookingEvent e) {
+        return new BookingEventResponse(e.eventId(), e.bookingId(), e.type(), e.occurredAt(),
+                e.before() == null ? null : toResponse(e.before()),
+                e.after() == null ? null : toResponse(e.after()));
     }
 
     static BookingResponse toResponse(Booking b) {

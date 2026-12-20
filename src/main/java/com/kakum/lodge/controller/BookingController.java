@@ -1,5 +1,6 @@
 package com.kakum.lodge.controller;
 
+import com.kakum.lodge.dto.BookingEventResponse;
 import com.kakum.lodge.dto.BookingRequest;
 import com.kakum.lodge.dto.BookingResponse;
 import com.kakum.lodge.service.BookingCreation;
@@ -45,6 +46,9 @@ public class BookingController {
         }
         return response.body(booking);
     }
+
+    @GetMapping("/{id}/history")
+    public List<BookingEventResponse> history(@PathVariable Long id) { return service.history(id); }
 
     @PutMapping("/{id}")
     public BookingResponse update(@PathVariable Long id, @Valid @RequestBody BookingRequest request) {
