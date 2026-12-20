@@ -57,13 +57,14 @@ public class BookingController {
                     @Header(name = IDEMPOTENT_REPLAYED_HEADER, description = "Present with value true when this is a replay of an earlier response; nothing new was created",
                             schema = @Schema(type = "string", allowableValues = "true"))
             })
-    @ApiResponse(responseCode = "400", description = "Invalid body, check-out not after check-in, too many guests, malformed JSON, or invalid Idempotency-Key", content = @Content(schema = @Schema(implementation = ApiError.class)))
+    @ApiResponse(responseCode = "400", description = "Invalid body, check-out not after check-in, stay longer than 365 nights, too many guests, malformed JSON, or invalid Idempotency-Key", content = @Content(schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "404", description = "Cabin not found", content = @Content(schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "409", description = "The cabin is already booked for some of these nights, or the Idempotency-Key was used with a different request", content = @Content(schema = @Schema(implementation = ApiError.class)))
     public ResponseEntity<BookingResponse> create(
             @Valid @RequestBody BookingRequest request,
             @Parameter(description = "Optional client-generated key (1-255 characters, e.g. a UUID). Retries with the same key and body "
-                    + "replay the original response for 24 hours. Kept in memory: lost on restart, not shared between instances.")
+                    + "replay the original response for the configured time (lodge.idempotency.ttl, default 24 hours). "
+                    + "Kept in memory: lost on restart, not shared between instances.")
             @RequestHeader(name = IDEMPOTENCY_KEY_HEADER, required = false) String idempotencyKey) {
         BookingCreation creation = service.create(request, idempotencyKey);
         BookingResponse booking = creation.booking();
@@ -80,6 +81,7 @@ public class BookingController {
     @Operation(operationId = "getBookingHistory", summary = "Every change to a booking, oldest first",
             description = "Available for cancelled bookings too. Bookings that have not changed since start-up (the seeded ones) return an empty list.")
     @ApiResponse(responseCode = "200", description = "History events")
+    @ApiResponse(responseCode = "400", description = "id is not a number", content = @Content(schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "404", description = "No booking with this id has ever existed", content = @Content(schema = @Schema(implementation = ApiError.class)))
     public List<BookingEventResponse> history(@PathVariable Long id) { return service.history(id); }
 
@@ -87,9 +89,9 @@ public class BookingController {
     @Operation(operationId = "updateBooking", summary = "Change a booking",
             description = "Re-priced at the current rate only if the cabin or dates change; otherwise the agreed price is kept.")
     @ApiResponse(responseCode = "200", description = "The updated booking")
-    @ApiResponse(responseCode = "400", description = "Invalid body, check-out not after check-in, or too many guests", content = @Content(schema = @Schema(implementation = ApiError.class)))
+    @ApiResponse(responseCode = "400", description = "Invalid body, id not a number, check-out not after check-in, stay longer than 365 nights, too many guests, or malformed JSON", content = @Content(schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "404", description = "Booking or cabin not found", content = @Content(schema = @Schema(implementation = ApiError.class)))
-    @ApiResponse(responseCode = "409", description = "Another booking already has some of these nights; the booking is left unchanged", content = @Content(schema = @Schema(implementation = ApiError.class)))
+    @ApiResponse(responseCode = "409", description = "Another booking already has some of these nights, or the booking kept being moved by concurrent requests (retry); the booking is left unchanged", content = @Content(schema = @Schema(implementation = ApiError.class)))
     public BookingResponse update(@PathVariable Long id, @Valid @RequestBody BookingRequest request) {
         return service.update(id, request);
     }
@@ -98,7 +100,9 @@ public class BookingController {
     @Operation(operationId = "cancelBooking", summary = "Cancel a booking",
             description = "Frees its nights and removes it from the active bookings; its history is kept.")
     @ApiResponse(responseCode = "204", description = "Cancelled")
+    @ApiResponse(responseCode = "400", description = "id is not a number", content = @Content(schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "404", description = "No active booking with this id", content = @Content(schema = @Schema(implementation = ApiError.class)))
+    @ApiResponse(responseCode = "409", description = "The booking kept being moved by concurrent requests; nothing was cancelled, retry", content = @Content(schema = @Schema(implementation = ApiError.class)))
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         service.delete(id);
         return ResponseEntity.noContent().build();

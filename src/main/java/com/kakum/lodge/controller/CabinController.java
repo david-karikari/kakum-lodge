@@ -35,6 +35,7 @@ public class CabinController {
     @GetMapping("/{id}")
     @Operation(operationId = "getCabin", summary = "Fetch one cabin")
     @ApiResponse(responseCode = "200", description = "The cabin")
+    @ApiResponse(responseCode = "400", description = "id is not a number", content = @Content(schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "404", description = "Cabin not found", content = @Content(schema = @Schema(implementation = ApiError.class)))
     public CabinResponse get(@PathVariable Long id) { return service.get(id); }
 
@@ -54,7 +55,7 @@ public class CabinController {
     @Operation(operationId = "updateCabin", summary = "Change a cabin",
             description = "A new nightly rate applies to future bookings only; existing bookings keep their agreed price.")
     @ApiResponse(responseCode = "200", description = "The updated cabin")
-    @ApiResponse(responseCode = "400", description = "Invalid body", content = @Content(schema = @Schema(implementation = ApiError.class)))
+    @ApiResponse(responseCode = "400", description = "Invalid body, id not a number, or malformed JSON", content = @Content(schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "404", description = "Cabin not found", content = @Content(schema = @Schema(implementation = ApiError.class)))
     public CabinResponse update(@PathVariable Long id, @Valid @RequestBody CabinRequest request) {
         return service.update(id, request);
@@ -63,6 +64,7 @@ public class CabinController {
     @DeleteMapping("/{id}")
     @Operation(operationId = "deleteCabin", summary = "Remove a cabin")
     @ApiResponse(responseCode = "204", description = "Removed")
+    @ApiResponse(responseCode = "400", description = "id is not a number", content = @Content(schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "404", description = "Cabin not found", content = @Content(schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "409", description = "The cabin still has active bookings", content = @Content(schema = @Schema(implementation = ApiError.class)))
     public ResponseEntity<Void> delete(@PathVariable Long id) {
