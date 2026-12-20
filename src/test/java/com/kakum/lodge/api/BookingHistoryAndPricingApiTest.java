@@ -113,4 +113,17 @@ class BookingHistoryAndPricingApiTest {
                 .content(booking(2, "2026-12-21", "2026-12-22", 2))).andExpect(status().isConflict());
         mockMvc.perform(get("/api/bookings/2/history")).andExpect(jsonPath("$.length()").value(0));
     }
+
+    @Test
+    void historyMasksThePhoneNumberWhileTheBookingItselfShowsItInFull() throws Exception {
+        mockMvc.perform(put("/api/bookings/2").contentType(MediaType.APPLICATION_JSON)
+                        .content(booking(1, "2026-12-27", "2026-12-29", 1, "Kwame Owusu", "0201234567")))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/bookings/2/history"))
+                .andExpect(jsonPath("$[0].before.phone").value("******4567"))
+                .andExpect(jsonPath("$[0].after.phone").value("******4567"))
+                .andExpect(jsonPath("$[0].after.guestName").value("Kwame Owusu"));
+        mockMvc.perform(get("/api/bookings/2")).andExpect(jsonPath("$.phone").value("0201234567"));
+    }
 }

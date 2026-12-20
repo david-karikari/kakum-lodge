@@ -16,8 +16,8 @@ public record CabinRequest(
                 message = "must be at most " + CabinRequest.MAX_NAME_LENGTH + " characters") String name,
         @Schema(description = "Maximum number of guests", example = "2")
         @Min(1) int sleeps,
-        @Schema(description = "Price per night in whole cents: at most 2 decimal places", example = "800.00")
-        @NotNull @DecimalMin("0.00")
+        @Schema(description = "Price per night, greater than 0, in whole cents: at most 2 decimal places", example = "800.00")
+        @NotNull @DecimalMin(value = "0.00", inclusive = false, message = "must be greater than 0")
         @Digits(integer = 7, fraction = 2, message = "must have at most 2 decimal places and 7 whole digits")
         BigDecimal nightlyRate) {
 

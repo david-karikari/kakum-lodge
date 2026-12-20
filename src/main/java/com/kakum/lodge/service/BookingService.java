@@ -188,10 +188,27 @@ public class BookingService {
         return cabins.findById(cabinId).orElseThrow(() -> new NotFoundException("Cabin " + cabinId + " not found"));
     }
 
+    /**
+     * History is readable by any caller (there is no authentication) and keeps every past version of a booking,
+     * including cancelled ones, so its snapshots show the phone number masked to its last 4 digits. The full
+     * number of an active booking is still available from {@code GET /api/bookings/{id}}.
+     */
     static BookingEventResponse toEventResponse(BookingEvent e) {
         return new BookingEventResponse(e.eventId(), e.bookingId(), e.type(), e.occurredAt(),
-                e.before() == null ? null : toResponse(e.before()),
-                e.after() == null ? null : toResponse(e.after()));
+                e.before() == null ? null : toHistorySnapshot(e.before()),
+                e.after() == null ? null : toHistorySnapshot(e.after()));
+    }
+
+    private static BookingResponse toHistorySnapshot(Booking b) {
+        BookingResponse full = toResponse(b);
+        return new BookingResponse(full.id(), full.cabinId(), full.checkIn(), full.checkOut(), full.guests(),
+                full.guestName(), maskPhone(full.phone()), full.nights(), full.totalPrice());
+    }
+
+    /** Keeps the last 4 characters, e.g. {@code 0241234567} → {@code ******4567}; shorter values are fully masked. */
+    static String maskPhone(String phone) {
+        int visible = phone.length() > 4 ? 4 : 0;
+        return "*".repeat(phone.length() - visible) + phone.substring(phone.length() - visible);
     }
 
     static BookingResponse toResponse(Booking b) {

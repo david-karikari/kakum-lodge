@@ -72,4 +72,23 @@ class InputLimitsApiTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fields.nightlyRate").exists());
     }
+
+    @Test
+    void aPhoneNumberMayOnlyHoldDigitsSpacesAndSeparators() throws Exception {
+        postBooking("Ama Mensah", "+233 (0)24 123-4567").andExpect(status().isCreated());
+        postBooking("Ama Mensah", "call me after 6pm")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fields.phone").value("must contain only digits, spaces and + ( ) - . /"));
+        postBooking("Ama Mensah", "<script>")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fields.phone").exists());
+    }
+
+    @Test
+    void aNightlyRateMustBeGreaterThanZero() throws Exception {
+        postCabin("Free", "0")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fields.nightlyRate").value("must be greater than 0"));
+        postCabin("Cheap", "0.01").andExpect(status().isCreated());
+    }
 }

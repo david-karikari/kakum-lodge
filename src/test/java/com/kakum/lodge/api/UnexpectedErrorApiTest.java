@@ -1,10 +1,10 @@
 package com.kakum.lodge.api;
 
+import com.kakum.lodge.controller.BookingController;
 import com.kakum.lodge.service.BookingService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -17,9 +17,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** A bug inside the application becomes a generic 500 in the ApiError shape, without leaking internal details. */
-@SpringBootTest
-@AutoConfigureMockMvc
+/**
+ * A bug inside the application becomes a generic 500 in the ApiError shape, without leaking internal details.
+ * A web slice: only the booking controller and the exception handler are loaded, with a mocked service, so the
+ * mock lives in this test's own small context and cannot affect any other test.
+ */
+@WebMvcTest(BookingController.class)
 class UnexpectedErrorApiTest {
 
     @Autowired

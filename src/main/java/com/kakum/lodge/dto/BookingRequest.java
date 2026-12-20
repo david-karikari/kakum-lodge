@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 import java.time.LocalDate;
@@ -26,12 +27,20 @@ public record BookingRequest(
         @Schema(description = "At most " + BookingRequest.MAX_GUEST_NAME_LENGTH + " characters", example = "Ama Mensah")
         @NotBlank @Size(max = BookingRequest.MAX_GUEST_NAME_LENGTH,
                 message = "must be at most " + BookingRequest.MAX_GUEST_NAME_LENGTH + " characters") String guestName,
-        @Schema(description = "At most " + BookingRequest.MAX_PHONE_LENGTH + " characters", example = "0241234567")
+        @Schema(description = "At most " + BookingRequest.MAX_PHONE_LENGTH + " characters: digits, spaces and + ( ) - . /, "
+                + "starting with + or a digit", example = "+233 24 123 4567")
         @NotBlank @Size(max = BookingRequest.MAX_PHONE_LENGTH,
-                message = "must be at most " + BookingRequest.MAX_PHONE_LENGTH + " characters") String phone) {
+                message = "must be at most " + BookingRequest.MAX_PHONE_LENGTH + " characters")
+        @Pattern(regexp = BookingRequest.PHONE_PATTERN, message = "must contain only digits, spaces and + ( ) - . /")
+        String phone) {
 
     /** Long enough for any real name; stops unbounded strings being stored, copied into history and kept for retries. */
     public static final int MAX_GUEST_NAME_LENGTH = 100;
-    /** Room for international formats with spaces, e.g. "+233 24 123 4567 ext. 12". */
+    /** Room for international formats with spaces and separators, e.g. "+233 (0)24 123-4567". */
     public static final int MAX_PHONE_LENGTH = 30;
+    /**
+     * A phone number as front desks write it: an optional leading +, then digits with spaces and the usual
+     * separators. Letters and other text are rejected, so free text cannot be stored and echoed back.
+     */
+    public static final String PHONE_PATTERN = "^\\+?[0-9][0-9 ()./-]*$";
 }
