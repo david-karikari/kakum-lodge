@@ -99,6 +99,24 @@ class BookingServiceTest {
         void acceptsExactlyTheCabinCapacity() {
             assertThat(service.create(request(1, "2027-03-01", "2027-03-02", 2)).guests()).isEqualTo(2);
         }
+
+        @Test
+        void aCabinCannotBeShrunkBelowItsLargestBookedPartyAndIsLeftUnchanged() {
+            // Seed booking 1 has 3 guests in cabin 2 (sleeps 4).
+            assertThatThrownBy(() -> fx.cabinService.update(2L, new CabinRequest("Riverside", 2, new BigDecimal("900.00"))))
+                    .isInstanceOf(ConflictException.class)
+                    .hasMessage("Cabin 2 has a booking for 3 guests; sleeps cannot be lower than 3");
+            assertThat(fx.cabinService.get(2L).sleeps()).isEqualTo(4);
+        }
+
+        @Test
+        void aCabinCanBeShrunkDownToItsLargestBookedPartyOrFreelyOnceEmpty() {
+            assertThat(fx.cabinService.update(2L, new CabinRequest("Riverside", 3, new BigDecimal("900.00"))).sleeps())
+                    .isEqualTo(3);
+            service.delete(1L);
+            assertThat(fx.cabinService.update(2L, new CabinRequest("Riverside", 1, new BigDecimal("900.00"))).sleeps())
+                    .isEqualTo(1);
+        }
     }
 
     @Nested

@@ -115,6 +115,21 @@ class BookingRulesApiTest {
     }
 
     @Test
+    void aCabinsCapacityCannotDropBelowAnExistingBookingSoThatBookingStaysEditable() throws Exception {
+        mockMvc.perform(put("/api/cabins/2").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Riverside\",\"sleeps\":2,\"nightlyRate\":900.00}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.message").value("Cabin 2 has a booking for 3 guests; sleeps cannot be lower than 3"))
+                .andExpect(content().string(not(containsString("Efua"))));
+        mockMvc.perform(get("/api/cabins/2")).andExpect(jsonPath("$.sleeps").value(4));
+
+        // The seed booking can still be corrected.
+        mockMvc.perform(putBooking(1, booking(2, "2026-12-20", "2026-12-23", 3)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
     void aCabinWithActiveBookingsCannotBeDeleted() throws Exception {
         mockMvc.perform(delete("/api/cabins/2"))
                 .andExpect(status().isConflict())

@@ -4,6 +4,7 @@ import com.kakum.lodge.dto.BookingRequest;
 import com.kakum.lodge.dto.BookingResponse;
 import com.kakum.lodge.dto.CabinRequest;
 import com.kakum.lodge.dto.CabinResponse;
+import com.kakum.lodge.exception.BadRequestException;
 import com.kakum.lodge.exception.ConflictException;
 import com.kakum.lodge.exception.NotFoundException;
 import com.kakum.lodge.model.Booking;
@@ -198,6 +199,35 @@ class BookingConcurrencyTest {
             BookingResponse after = fx.bookingService.create(request(2, "2027-08-01", "2027-08-03", 2));
             assertThat(after.totalPrice()).isEqualTo(new BigDecimal("2000.00"));
         }
+    }
+
+    @Test
+    void aCapacityCutRacingWithALargeBookingNeverLeavesTheCabinOverbooked() throws Exception {
+        int cutFirst = 0;
+        int bookedFirst = 0;
+        for (int round = 0; round < ROUNDS; round++) {
+            ServiceFixture fx = new ServiceFixture();   // cabin 3 (Forest Family) sleeps 6, no bookings
+            Callable<Object> cut = () -> fx.cabinService.update(3L, new CabinRequest("Forest Family", 2, new BigDecimal("1200.00")));
+            Callable<Object> book = () -> fx.bookingService.create(request(3, "2027-07-01", "2027-07-03", 5));
+            boolean cutSubmittedFirst = round % 2 == 0;   // alternate so both orders are exercised
+
+            List<Outcome<Object>> outcomes = runTogether(cutSubmittedFirst ? List.of(cut, book) : List.of(book, cut));
+            Outcome<Object> cutOutcome = outcomes.get(cutSubmittedFirst ? 0 : 1);
+            Outcome<Object> bookOutcome = outcomes.get(cutSubmittedFirst ? 1 : 0);
+
+            // Exactly one wins: the cut (then the booking is too large, 400) or the booking (then the cut is 409).
+            assertThat(outcomes.stream().filter(Outcome::succeeded)).hasSize(1);
+            int sleeps = fx.cabins.findById(3L).orElseThrow().getSleeps();
+            assertThat(fx.bookings.findByCabinId(3L)).allSatisfy(b -> assertThat(b.getGuests()).isLessThanOrEqualTo(sleeps));
+            if (cutOutcome.succeeded()) {
+                assertThat(bookOutcome.error()).isInstanceOf(BadRequestException.class);
+                cutFirst++;
+            } else {
+                assertThat(cutOutcome.error()).isInstanceOf(ConflictException.class);
+                bookedFirst++;
+            }
+        }
+        assertThat(cutFirst + bookedFirst).isEqualTo(ROUNDS);
     }
 
     /**

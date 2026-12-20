@@ -5,6 +5,7 @@ import com.kakum.lodge.dto.CabinRequest;
 import com.kakum.lodge.dto.CabinResponse;
 import com.kakum.lodge.exception.ConflictException;
 import com.kakum.lodge.exception.NotFoundException;
+import com.kakum.lodge.model.Booking;
 import com.kakum.lodge.model.Cabin;
 import com.kakum.lodge.repository.BookingRepository;
 import com.kakum.lodge.repository.CabinRepository;
@@ -36,11 +37,18 @@ public class CabinService {
     /**
      * Runs under the cabin's lock, the same lock booking writes use, so a booking is always priced
      * and capacity-checked against one consistent version of the cabin.
+     * Capacity cannot drop below the largest party already booked into the cabin (409);
+     * those bookings would otherwise break the capacity rule and could no longer be edited.
      */
     public CabinResponse update(Long id, CabinRequest r) {
         find(id);
         return cabinLocks.withCabinLock(id, () -> {
             find(id);
+            int largestParty = bookings.findByCabinId(id).stream().mapToInt(Booking::getGuests).max().orElse(0);
+            if (r.sleeps() < largestParty) {
+                throw new ConflictException("Cabin " + id + " has a booking for " + largestParty
+                        + " guests; sleeps cannot be lower than " + largestParty);
+            }
             return toResponse(cabins.save(new Cabin(id, r.name(), r.sleeps(), r.nightlyRate())));
         });
     }

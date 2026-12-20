@@ -53,10 +53,12 @@ public class CabinController {
 
     @PutMapping("/{id}")
     @Operation(operationId = "updateCabin", summary = "Change a cabin",
-            description = "A new nightly rate applies to future bookings only; existing bookings keep their agreed price.")
+            description = "A new nightly rate applies to future bookings only; existing bookings keep their agreed price. "
+                    + "sleeps cannot be lowered below the guests of an existing booking (409).")
     @ApiResponse(responseCode = "200", description = "The updated cabin")
     @ApiResponse(responseCode = "400", description = "Invalid body, id not a number, or malformed JSON", content = @Content(schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "404", description = "Cabin not found", content = @Content(schema = @Schema(implementation = ApiError.class)))
+    @ApiResponse(responseCode = "409", description = "sleeps is lower than the guests of an existing booking", content = @Content(schema = @Schema(implementation = ApiError.class)))
     public CabinResponse update(@PathVariable Long id, @Valid @RequestBody CabinRequest request) {
         return service.update(id, request);
     }
