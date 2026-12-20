@@ -27,7 +27,8 @@ On top of the starter project it adds the lab's booking rules, without changing 
   change. Seasonal pricing needs a change to one method (`BookingPriceCalculator.nightlyRateFor`, `protected` so it can be overridden).
 - **Validation.** Guests may not exceed the cabin's `sleeps` (`400`). A stay may be at most 365 nights (`400`).
   Guest and cabin names are at most 100 characters. Phone numbers are at most 30 characters of digits, spaces and
-  `+ ( ) - . /`. Nightly rates must be greater than 0, in whole cents (`400`).
+  `+ ( ) - . /`. Nightly rates must be greater than 0, in whole cents (`400`), and are always returned with two decimals
+  (`800` → `800.00`). A request with missing fields gets one `400` naming every missing field.
   A cabin with active bookings can't be deleted (`409`), and its `sleeps` can't drop below the guests of an
   existing booking (`409`).
 - **Concurrency.** Writes are coordinated with one lock per cabin, taken in a fixed order, so concurrent
@@ -48,7 +49,7 @@ The included Maven wrapper downloads Maven 3.10.1 on first use, so only JDK 21 (
 
 ```bash
 ./mvnw spring-boot:run      # starts the API on http://localhost:8080   (Windows: mvnw.cmd spring-boot:run)
-./mvnw test                 # runs all 173 tests                         (Windows: mvnw.cmd test)
+./mvnw test                 # runs all 176 tests                         (Windows: mvnw.cmd test)
 ./mvnw test -Dtest=LockRetryTest     # one test class
 ```
 

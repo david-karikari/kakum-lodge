@@ -90,7 +90,7 @@ All under `src/main/java/com/kakum/lodge/`.
 | Overlap | Stays are `[checkIn, checkOut)`. Overlap iff `a.checkIn < b.checkOut && b.checkIn < a.checkOut`. Back-to-back stays are allowed. An overlap is 409, and a rejected update leaves the booking unchanged. |
 | Dates | `checkOut` must be after `checkIn` (400), and the stay may be at most 365 nights (400, `fields.checkOut`). Past dates are accepted (deferred, see §9). |
 | Capacity | `guests` ≥ 1 (Bean Validation) and ≤ the cabin's `sleeps` (400, `fields.guests`). |
-| Input limits | `guestName` and cabin `name` at most 100 characters, `phone` at most 30 characters of digits, spaces and `+ ( ) - . /`, `nightlyRate` greater than 0 with at most 2 decimal places (400, field named). |
+| Input limits | `guestName` and cabin `name` at most 100 characters, `phone` at most 30 characters of digits, spaces and `+ ( ) - . /`, `nightlyRate` greater than 0, stored and returned with 2 decimals, at most 2 decimal places (400, field named). |
 | Idempotency | Optional `Idempotency-Key` (1–255 characters, not blank, otherwise 400). The same key and an equal body replay the original 201. The same key with a different body is 409. Failures don't use up the key. Keys are remembered for `lodge.idempotency.ttl`. Keys are global, not per client: clients should send a fresh UUID per booking attempt. |
 | Pricing | `totalPrice` = the sum of the nightly rate for each night, fixed when the booking is made. A cabin rate change doesn't alter existing bookings. An update re-prices only when the cabin or dates change. |
 | History | CREATED / UPDATED / CANCELLED events with before/after snapshots and a UTC timestamp, oldest first. They stay available after cancellation. Seeded bookings start with empty history. Failed or replayed requests record nothing. Responses mask the phone to its last 4 characters. Event ids increase in recording order across all bookings (one append lock). |
@@ -113,7 +113,7 @@ Constants in code: `StayDates.MAX_NIGHTS = 365`, `BookingLocks.MAX_LOCK_ATTEMPTS
 
 ```bash
 ./mvnw spring-boot:run      # http://localhost:8080, Swagger UI at /swagger-ui.html
-./mvnw test                 # 173 tests
+./mvnw test                 # 176 tests
 ```
 
 These need JDK 21 in `JAVA_HOME`. On Windows, use `mvnw.cmd`. Details, single-test commands and example requests are in [TESTING_GUIDE.md](TESTING_GUIDE.md).

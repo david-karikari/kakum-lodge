@@ -26,7 +26,7 @@ All paths are relative to `src/main/java/com/kakum/lodge/` unless they start wit
 | 16 | How is the project built? | Maven wrapper; baseline commit first | Builds with only a JDK; changes are reviewable |
 | 17 | Past check-in dates? | Still accepted (deferred) | The unchangeable original test uses fixed 2027 dates |
 | 18 | Improvement beyond the brief | Availability search with price quotes | Answers the desk's real question with the booking's own rules |
-| 19 | How much input is accepted? | Names ≤ 100; phone ≤ 30 characters of digits and separators; rates > 0 in whole cents | Bounded storage, no free text, correct money; 400 names the field |
+| 19 | How much input is accepted? | Names ≤ 100; phone ≤ 30 characters of digits and separators; rates > 0 in whole cents, always shown with 2 decimals; every missing field reported at once | Bounded storage, no free text, correct money; 400 names the field |
 | 20 | Which content types? | `application/json` only, declared on every endpoint | The documented contract is the only accepted one |
 
 ---
@@ -238,7 +238,8 @@ All paths are relative to `src/main/java/com/kakum/lodge/` unless they start wit
 | **Alternatives considered** | Truncating silently (loses data without telling the client); rounding the rate (changes what the client asked for); a strict E.164 phone format (front desks write numbers in many formats, so the pattern allows the usual separators but no letters or other text). |
 | **Reason** | Bounded memory and history size, no free text stored and echoed back as a phone number, no accidental free cabins, and prices that are always whole cents, with a clear error instead of a surprise. |
 | **Trade-offs** | A request contract change: inputs that were accepted before now get `400`. The limits are generous (100 characters for a name, 30 for a phone with spaces and separators), and no seeded or original-test value is affected. Phone extensions written with letters (`ext. 12`) are rejected. |
-| **Files** | `dto/BookingRequest.java`, `dto/CabinRequest.java`; tests `src/test/java/com/kakum/lodge/api/InputLimitsApiTest.java`, `OpenApiDocumentationTest` |
+| **Follow-up (final marking)** | Two gaps were closed later. `Cabin` stores the rate with 2 decimals, so `800` and `800.5` come back as `800.00` and `800.50` like every other amount. `guests` and `sleeps` became `Integer` with `@NotNull`, so a body missing several fields, even `{}`, gets one `400` naming all of them; as a primitive `int`, a missing count stopped JSON parsing at the first field. The original tests are unaffected. |
+| **Files** | `dto/BookingRequest.java`, `dto/CabinRequest.java`, `model/Cabin.java`; tests `src/test/java/com/kakum/lodge/api/InputLimitsApiTest.java`, `OpenApiDocumentationTest` |
 
 ## 20. JSON only, declared on every endpoint (final review)
 

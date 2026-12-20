@@ -45,14 +45,14 @@ The document lists all 12 operations with their real status codes (200/201/204/4
 ## 4. Run the tests
 
 ```bash
-./mvnw test                 # all 173 tests (≈ 1 minute)
+./mvnw test                 # all 176 tests (≈ 1 minute)
 ./mvnw clean test           # from a clean build
 ```
 
 Expected ending:
 
 ```
-[INFO] Tests run: 173, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Tests run: 176, Failures: 0, Errors: 0, Skipped: 0
 [INFO] BUILD SUCCESS
 ```
 
@@ -75,7 +75,7 @@ In PowerShell keep the single quotes around patterns containing `$` or `#`.
 | Unit | `BookingOverlapTest` (15), `BookingPriceCalculatorTest` (7, including a seasonal override of `nightlyRateFor`), `CabinLockRegistryTest` (6), `IdempotencyRegistryTest` (10), `BookingHistoryRepositoryTest` (6), `BookingRepositoryTest` (4: cabin index, concurrent ids), `CabinRepositoryTest` (2), `BadRequestExceptionTest` (3), `SeedDataTest` (1) | no |
 | Service (real components wired by hand in `support/ServiceFixture`) | `BookingServiceTest` (26: Overlaps 6, Capacity 4, StayLength 4, Pricing 5, History 6, Compensation 1), `LockRetryTest` (3), `BookingLocksTest` (4: which cabin locks each write takes), `AvailabilityServiceTest` (8) | no |
 | Concurrency | `BookingConcurrencyTest` (9) | no |
-| API integration | `BookingRulesApiTest` (10), `BookingIdempotencyApiTest` (7), `BookingHistoryAndPricingApiTest` (8, including phone masking in history), `ErrorContractApiTest` (11, including YAML → 415 and Accept YAML → 406), `InputLimitsApiTest` (6, including phone characters and rates above 0), `UnexpectedErrorApiTest` (1, a `@WebMvcTest` slice with a mocked `BookingService` that throws), `CabinAvailabilityApiTest` (9, including the literal-path precedence), `OpenApiDocumentationTest` (1) | MockMvc |
+| API integration | `BookingRulesApiTest` (10), `BookingIdempotencyApiTest` (7), `BookingHistoryAndPricingApiTest` (8, including phone masking in history), `ErrorContractApiTest` (13, including YAML → 415, Accept YAML → 406 and empty bodies naming every missing field), `InputLimitsApiTest` (7, including phone characters, rates above 0 and two-decimal rates), `UnexpectedErrorApiTest` (1, a `@WebMvcTest` slice with a mocked `BookingService` that throws), `CabinAvailabilityApiTest` (9, including the literal-path precedence), `OpenApiDocumentationTest` (1) | MockMvc |
 | Real HTTP concurrency | `HttpConcurrencyRestAssuredTest` (2) | embedded Tomcat on a random port + REST Assured |
 
 ## 5. How the concurrency tests work

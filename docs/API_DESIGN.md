@@ -34,11 +34,12 @@ On every endpoint: `405` (with `Allow`) for an unsupported method, `415` (with `
 
 **Bodies.**
 
-- `CabinRequest = {name ≤ 100 chars, sleeps ≥ 1, nightlyRate > 0 with at most 2 decimals}`; `CabinResponse = {id, name, sleeps, nightlyRate}`.
+- `CabinRequest = {name ≤ 100 chars, sleeps ≥ 1, nightlyRate > 0 with at most 2 decimals}`, all required; `CabinResponse = {id, name, sleeps, nightlyRate}`, with `nightlyRate` always shown to 2 decimals.
 - `BookingRequest = {cabinId, checkIn, checkOut, guests ≥ 1, guestName ≤ 100 chars, phone ≤ 30 chars of digits, spaces and + ( ) - . /}`, all required.
 - `BookingResponse = {id, cabinId, checkIn, checkOut, guests, guestName, phone, nights, totalPrice}`. `nights` and `totalPrice` are the only fields added to the original response.
 - `BookingEventResponse = {eventId, bookingId, type: CREATED | UPDATED | CANCELLED, occurredAt, before, after}`. `before` and `after` are `BookingResponse` snapshots with the phone masked to its last 4 characters.
 - `CabinAvailabilityResponse = {cabinId, name, sleeps, nights, totalPrice}`.
+- A body with several missing fields, even `{}`, gets one `400` naming every one of them (`"must not be null"` or `"must not be blank"`).
 - `ApiError = {timestamp, status, error, message, fields}` for every error. `fields` names the offending field, for example `{"guestName": "must be at most 100 characters"}`, and is `{}` when no single field is at fault.
 
 **Rules.**
@@ -757,6 +758,7 @@ Phase 2 followed the Phase 2 brief where it refined this design:
 | Phone and rate rules | Length only; rate ≥ 0 | `phone` may hold only digits, spaces and `+ ( ) - . /`; `nightlyRate` must be greater than 0 | Code review |
 | History privacy | Full snapshots | History responses mask the phone to its last 4 characters; the booking endpoint still shows it in full | Code review |
 | Seed data | In repository constructors | `src/main/resources/seed-data.json`, loaded at start-up by `config/SeedData`, seed prices from the calculator | Code review |
+| Money format and missing fields | Not specified | `nightlyRate` stored and returned with 2 decimals; `guests` and `sleeps` are boxed so `{}` reports every missing field, not only the first number | Final marking |
 | Availability search | Not in scope | New `GET /api/cabins/available?checkIn=&checkOut=&guests=`: free cabins with a price quote; missing query parameters return `ApiError` | Improvement beyond the brief |
 
 Details and reasons are in `docs/IMPLEMENTATION_DECISIONS.md`.
