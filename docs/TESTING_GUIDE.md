@@ -40,19 +40,19 @@ Configuration (`application.properties` or `--name=value` on the command line):
 - Swagger UI: <http://localhost:8080/swagger-ui.html> (redirects to `/swagger-ui/index.html`)
 - OpenAPI JSON: <http://localhost:8080/v3/api-docs>
 
-The document lists all 11 operations with their real status codes (200/201/204/400/404/409), the `ApiError` schema, the `Idempotency-Key` request header, the `Location` and `Idempotent-Replayed` response headers, `nights`/`totalPrice`, and the history endpoint.
+The document lists all 12 operations with their real status codes (200/201/204/400/404/409), the `ApiError` schema, the `Idempotency-Key` request header, the `Location` and `Idempotent-Replayed` response headers, `nights`/`totalPrice`, and the history endpoint.
 
 ## 4. Run the tests
 
 ```bash
-./mvnw test                 # all 151 tests (≈ 1 minute)
+./mvnw test                 # all 157 tests (≈ 1 minute)
 ./mvnw clean test           # from a clean build
 ```
 
 Expected ending:
 
 ```
-[INFO] Tests run: 151, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Tests run: 157, Failures: 0, Errors: 0, Skipped: 0
 [INFO] BUILD SUCCESS
 ```
 
@@ -73,9 +73,9 @@ In PowerShell keep the single quotes around patterns containing `$` or `#`.
 | --- | --- | --- |
 | Original regression tests (unchanged since the baseline) | `BookingApiTest` (9), `CabinApiTest` (5) | MockMvc |
 | Unit | `BookingOverlapTest` (15), `BookingPriceCalculatorTest` (6), `CabinLockRegistryTest` (6), `IdempotencyRegistryTest` (10), `BookingHistoryRepositoryTest` (5) | no |
-| Service (real components wired by hand in `support/ServiceFixture`) | `BookingServiceTest` (26: Overlaps 6, Capacity 4, StayLength 4, Pricing 5, History 6, Compensation 1), `LockRetryTest` (3), `AvailabilityServiceTest` (8) | no |
+| Service (real components wired by hand in `support/ServiceFixture`) | `BookingServiceTest` (26: Overlaps 6, Capacity 4, StayLength 4, Pricing 5, History 6, Compensation 1), `LockRetryTest` (3), `BookingLocksTest` (4: which cabin locks each write takes), `AvailabilityServiceTest` (8) | no |
 | Concurrency | `BookingConcurrencyTest` (9) | no |
-| API integration | `BookingRulesApiTest` (10), `BookingIdempotencyApiTest` (7), `BookingHistoryAndPricingApiTest` (7), `ErrorContractApiTest` (9), `InputLimitsApiTest` (4), `UnexpectedErrorApiTest` (1, with a mocked `BookingService` that throws), `CabinAvailabilityApiTest` (8), `OpenApiDocumentationTest` (1) | MockMvc |
+| API integration | `BookingRulesApiTest` (10), `BookingIdempotencyApiTest` (7), `BookingHistoryAndPricingApiTest` (7), `ErrorContractApiTest` (11, including YAML → 415 and Accept YAML → 406), `InputLimitsApiTest` (4), `UnexpectedErrorApiTest` (1, with a mocked `BookingService` that throws), `CabinAvailabilityApiTest` (8), `OpenApiDocumentationTest` (1) | MockMvc |
 | Real HTTP concurrency | `HttpConcurrencyRestAssuredTest` (2) | embedded Tomcat on a random port + REST Assured |
 
 ## 5. How the concurrency tests work

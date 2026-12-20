@@ -27,6 +27,7 @@ All paths are relative to `src/main/java/com/kakum/lodge/` unless they start wit
 | 17 | Past check-in dates? | Still accepted (deferred) | The unchangeable original test uses fixed 2027 dates |
 | 18 | Improvement beyond the brief | Availability search with price quotes | Answers the desk's real question with the booking's own rules |
 | 19 | How much input is accepted? | Names ≤ 100, phone ≤ 30 characters; money in whole cents | Bounded storage and correct money; 400 names the field |
+| 20 | Which content types? | `application/json` only, declared on every endpoint | The documented contract is the only accepted one |
 
 ---
 
@@ -90,11 +91,11 @@ All paths are relative to `src/main/java/com/kakum/lodge/` unless they start wit
 | | |
 | --- | --- |
 | **Problem** | To lock the right cabin for an update or cancel, the service must first read which cabin the booking is in, without a lock. Another request may move the booking before the lock is acquired. |
-| **Selected approach** | `BookingService.underBookingLocks`: read the cabin, lock it (and the target cabin), read again under the lock. If the booking moved, release and retry; after `MAX_LOCK_ATTEMPTS` (10) give up with `409 "… please retry"`. If the booking was cancelled meanwhile, the re-read gives 404. |
+| **Selected approach** | `BookingLocks.forExistingBooking`: read the cabin, lock it (and the target cabin), read again under the lock. If the booking moved, release and retry; after `MAX_LOCK_ATTEMPTS` (10) give up with `409 "… please retry"`. If the booking was cancelled meanwhile, the re-read gives 404. |
 | **Alternatives considered** | Lock every cabin for every update (serialises everything); keep a booking→lock map (a second structure to keep consistent). |
 | **Reason** | Correct with the per-cabin design, cheap in the normal case (one attempt). |
 | **Trade-offs** | Under extreme, repeated moves of one booking a request can get 409 and must retry. |
-| **Files** | `service/BookingService.java` (`underBookingLocks`, `MAX_LOCK_ATTEMPTS`); tests `src/test/java/com/kakum/lodge/service/LockRetryTest.java` (deterministic retry and exhaustion), `BookingConcurrencyTest.cancellationRacingWithACabinChangeNeverResurrectsTheBooking` |
+| **Files** | `service/BookingLocks.java` (`forExistingBooking`, `MAX_LOCK_ATTEMPTS`); tests `src/test/java/com/kakum/lodge/service/LockRetryTest.java` (deterministic retry and exhaustion), `BookingLocksTest` (which locks each write takes), `BookingConcurrencyTest.cancellationRacingWithACabinChangeNeverResurrectsTheBooking` |
 
 ## 7. Idempotency-Key with per-key coordination, stored only on success (Q-2, Q-3)
 
@@ -104,7 +105,7 @@ All paths are relative to `src/main/java/com/kakum/lodge/` unless they start wit
 | **Selected approach** | Optional `Idempotency-Key` header (1–255 characters, not blank). `IdempotencyRegistry.createOnce` takes a striped per-key lock (64 `ReentrantLock`s chosen by key hash), evicts expired entries, and then: no entry → create the booking and store `(request, response, storedAt)`; equal request (record equality) → replay the stored response with `Idempotent-Replayed: true`; different request → 409. A failed creation stores nothing. Entries expire after `lodge.idempotency.ttl` (default `PT24H`), measured with the injected `Clock`; a non-positive TTL stops start-up. |
 | **Alternatives considered** | Phase 1 Q-2 recommended an immediate 409 "in progress" for a concurrent duplicate; the Phase 2 brief chose waiting instead, so duplicates now wait and replay (recorded in the API_DESIGN appendix). Deduplicating by request content without a key (would block genuine identical bookings). A lock per key in a map (unbounded lock objects). |
 | **Reason** | Retries are safe without the client seeing a spurious error; memory for locks is fixed. |
-| **Trade-offs** | In memory: keys are lost on restart (together with the bookings, so a retry simply recreates the lost booking; with durable bookings but in-memory keys, a retry after restart would create a duplicate) and are not shared between instances. Unrelated keys sharing a stripe briefly wait for each other. Each keyed POST scans the registry for expired entries (cheap at front-desk volumes). The registry holds the guest's name and phone for the TTL. |
+| **Trade-offs** | In memory: keys are lost on restart (together with the bookings, so a retry simply recreates the lost booking; with durable bookings but in-memory keys, a retry after restart would create a duplicate) and are not shared between instances. Unrelated keys sharing a stripe briefly wait for each other. Each keyed POST scans the registry for expired entries (cheap at front-desk volumes). The registry holds the guest's name and phone for the TTL. Keys are global, not per client (there is no authentication): two clients choosing the same key would see a replay or a 409, so the OpenAPI description and README tell clients to use a fresh UUID per booking attempt. |
 | **Files** | `service/IdempotencyRegistry.java`, `service/BookingCreation.java`, `controller/BookingController.java` (`create`); tests `IdempotencyRegistryTest`, `BookingIdempotencyApiTest`, `HttpConcurrencyRestAssuredTest` |
 
 ## 8. Separate append-only history store with immutable snapshots (Q-1, Q-6)
@@ -189,7 +190,7 @@ All paths are relative to `src/main/java/com/kakum/lodge/` unless they start wit
 | | |
 | --- | --- |
 | **Problem** | The lab assesses SOLID and maintainability; unnecessary abstraction is itself a defect. |
-| **Selected approach** | Concrete classes with constructor injection. Each new class has one job (`CabinLockRegistry`, `IdempotencyRegistry`, `BookingPriceCalculator`, `BookingHistoryRepository`). No dependencies were added (REST Assured was already in the POM and is now used). Logging is limited to one ERROR line, with stack trace, for an unexpected exception (`GlobalExceptionHandler.unexpected`): business errors are returned to the caller as 4xx, and wider logging would risk writing guest names, phone numbers or idempotency keys to logs. |
+| **Selected approach** | Concrete classes with constructor injection. Each new class has one job (`CabinLockRegistry`, `BookingLocks`, `IdempotencyRegistry`, `BookingPriceCalculator`, `BookingHistoryRepository`). `BookingLocks` was split out of `BookingService` after the final review, so the service states the booking rules and `BookingLocks` decides which cabin locks a write needs and retries when a booking moves. No dependencies were added (REST Assured was already in the POM and is now used). Logging is limited to one ERROR line, with stack trace, for an unexpected exception (`GlobalExceptionHandler.unexpected`): business errors are returned to the caller as 4xx, and wider logging would risk writing guest names, phone numbers or idempotency keys to logs. |
 | **Alternatives considered** | Interfaces for every service and repository; a pricing strategy hierarchy; Spring Retry for the lock retry; structured logging. |
 | **Reason** | Each would add code without a second implementation or a current need. Tests substitute components by subclassing where needed (`ServiceFixture`). |
 | **Trade-offs** | Swapping in a database later means changing the repositories; there is no interface seam yet. Operators see no log line for a 409 caused by retry exhaustion. |
@@ -238,3 +239,14 @@ All paths are relative to `src/main/java/com/kakum/lodge/` unless they start wit
 | **Reason** | Bounded memory and history size, and prices that are always whole cents, with a clear error instead of a surprise. |
 | **Trade-offs** | A request contract change: inputs that were accepted before now get `400`. The limits are generous (100 characters for a name, 30 for a phone with spaces and an extension), and no seeded or original-test value is affected. |
 | **Files** | `dto/BookingRequest.java`, `dto/CabinRequest.java`; tests `src/test/java/com/kakum/lodge/api/InputLimitsApiTest.java`, `OpenApiDocumentationTest` |
+
+## 20. JSON only, declared on every endpoint (final review)
+
+| | |
+| --- | --- |
+| **Problem** | springdoc brings `jackson-dataformat-yaml` onto the classpath, so Spring registered a YAML converter for the whole API. YAML request bodies were accepted and YAML was returned on request, although no document mentioned it, and OpenAPI advertised responses as `*/*`. |
+| **Selected approach** | Each controller declares `produces = application/json`, and each POST and PUT `consumes = application/json`. A YAML (or any other) body is `415` with `Accept: application/json`; a client that accepts only another type gets `406`. Error responses always set `Content-Type: application/json`, so even a `406` is a readable `ApiError`. OpenAPI now shows `application/json` for every request and response. |
+| **Alternatives considered** | Removing the YAML converter globally (tried: the converter list hook did not affect the converters Spring Boot registers, and it would hide the decision in configuration); documenting YAML as supported (adds a second format to test and maintain, with no client asking for it). |
+| **Reason** | One explicit, documented content type, visible on the controllers and in OpenAPI. |
+| **Trade-offs** | Clients that sent YAML (none known) now get `415`. springdoc's own `/v3/api-docs.yaml` is unaffected. |
+| **Files** | `controller/*.java`, `web/GlobalExceptionHandler.java` (`build`); tests `ErrorContractApiTest`, `OpenApiDocumentationTest` |

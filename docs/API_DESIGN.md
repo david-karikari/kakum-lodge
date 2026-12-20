@@ -4,8 +4,56 @@
 | --- | --- |
 | **Date** | 2026-12-20 |
 | **Baseline** | [EXISTING_SYSTEM_ASSESSMENT.md](EXISTING_SYSTEM_ASSESSMENT.md) (Phase 0). Defect IDs `D1`–`D9` and risk IDs `R1`–`R8` refer to that document. |
-| **Status** | Design only. No application source, test, dependency or configuration file has been changed. |
-| **Approval** | Items marked **⚑ Q-n** are open questions, collected in §13 and need sign-off before Phase 2. |
+| **Status** | The section below describes the final API. From §1 on, this is the original Phase 1 design record, written before implementation; see the appendices for what changed. |
+| **Approval** | Items marked **⚑ Q-n** were open questions, collected in §13; all were decided before Phase 2. |
+
+---
+
+## The final API, as built
+
+This section describes the API exactly as it is implemented and tested at submission. Everything after it, from §1 on, is the **original Phase 1 design record**: the options weighed and the decisions approved before any code was written. Where the build differs from that plan, the appendices at the end say what changed and why. For the reasoning behind each decision in its final form, see [IMPLEMENTATION_DECISIONS.md](IMPLEMENTATION_DECISIONS.md).
+
+**Endpoints.** All accept and return `application/json` only.
+
+| Method | URI | Success | Errors |
+| --- | --- | --- | --- |
+| GET | `/api/cabins` | 200 `CabinResponse[]` by id | — |
+| GET | `/api/cabins/{id}` | 200 `CabinResponse` | 400 (non-numeric id), 404 |
+| GET | `/api/cabins/available?checkIn&checkOut[&guests=1]` | 200 `CabinAvailabilityResponse[]`, cheapest first | 400 (missing or invalid parameter, check-out not after check-in, more than 365 nights, guests < 1) |
+| POST | `/api/cabins` | 201 + `Location`, `CabinResponse` | 400 |
+| PUT | `/api/cabins/{id}` | 200 `CabinResponse` | 400, 404, 409 (`sleeps` below a booked party) |
+| DELETE | `/api/cabins/{id}` | 204 | 404, 409 (cabin has active bookings) |
+| GET | `/api/bookings[?cabinId=]` | 200 `BookingResponse[]` by id | 400 (non-numeric `cabinId`) |
+| GET | `/api/bookings/{id}` | 200 `BookingResponse` | 400, 404 (unknown or cancelled) |
+| GET | `/api/bookings/{id}/history` | 200 `BookingEventResponse[]`, oldest first, also after cancellation | 400, 404 (id never seen) |
+| POST | `/api/bookings` (optional `Idempotency-Key`) | 201 + `Location`, `BookingResponse`; on a replay also `Idempotent-Replayed: true` | 400, 404 (cabin), 409 (overlap, or key reused with a different body) |
+| PUT | `/api/bookings/{id}` | 200 `BookingResponse` | 400, 404, 409 (overlap, or retries exhausted) |
+| DELETE | `/api/bookings/{id}` | 204 (cancels; history is kept) | 400, 404, 409 (retries exhausted) |
+
+On every endpoint: `405` (with `Allow`) for an unsupported method, `415` (with `Accept: application/json`) for a non-JSON body, `406` when the client accepts only a non-JSON type, `404` for an unknown URL, and a generic `500` for an unexpected failure.
+
+**Bodies.**
+
+- `CabinRequest = {name ≤ 100 chars, sleeps ≥ 1, nightlyRate ≥ 0.00 with at most 2 decimals}`; `CabinResponse = {id, name, sleeps, nightlyRate}`.
+- `BookingRequest = {cabinId, checkIn, checkOut, guests ≥ 1, guestName ≤ 100 chars, phone ≤ 30 chars}`, all required.
+- `BookingResponse = {id, cabinId, checkIn, checkOut, guests, guestName, phone, nights, totalPrice}`. `nights` and `totalPrice` are the only fields added to the original response.
+- `BookingEventResponse = {eventId, bookingId, type: CREATED | UPDATED | CANCELLED, occurredAt, before, after}`.
+- `CabinAvailabilityResponse = {cabinId, name, sleeps, nights, totalPrice}`.
+- `ApiError = {timestamp, status, error, message, fields}` for every error. `fields` names the offending field, for example `{"guestName": "must be at most 100 characters"}`, and is `{}` when no single field is at fault.
+
+**Rules.**
+
+| Rule | Behaviour |
+| --- | --- |
+| Overlap | Stays are half-open `[checkIn, checkOut)`; back-to-back stays are allowed. Only active bookings count, and an update ignores itself. |
+| Dates | Check-out after check-in; at most 365 nights. Past dates are accepted (deferred). |
+| Capacity | `guests` ≤ the cabin's `sleeps`. |
+| Idempotency | Keys are 1–255 characters, kept in memory for `lodge.idempotency.ttl` (default 24 h). Same key and equal body → replay. Same key and different body → 409. Failed requests store nothing. Concurrent requests with one key wait for the first and replay its result. Keys are global, not per client, so clients should use a fresh UUID per booking attempt. |
+| Price | Sum of each night's rate when booked, stored on the booking. A rate change never alters an existing booking. An update re-prices only if the cabin or dates change. |
+| History | Append-only, with immutable before/after snapshots. Seeded bookings start with empty history. |
+| Concurrency | One lock per cabin around check-then-write, taken in ascending order. Changes to existing bookings use read-lock-recheck-retry, up to 10 attempts, then 409. Single JVM only. |
+
+**Compatibility.** The original paths, verbs, status codes and `ApiError` shape are unchanged, and the original tests pass unmodified. Intentional changes are additive (new fields, endpoints and an optional header) or stricter (input limits, JSON only, `409` for capacity cuts), and are listed in the appendices.
 
 ---
 
@@ -698,6 +746,9 @@ Phase 2 followed the Phase 2 brief where it refined this design:
 | Cabin capacity reduction | Not specified | `PUT /api/cabins/{id}` returns `409` if `sleeps` would drop below the guests of an existing booking | Final acceptance audit (AUD-1) |
 | Framework error bodies | `ApiError` for 405, 415, unknown path, 500 | Implemented as designed (Phase 2 had deferred it): 405 keeps `Allow`, 415 keeps `Accept`, 500 is generic and logged | Marking review |
 | Input limits | Not in scope | `guestName` and cabin `name` ≤ 100 characters, `phone` ≤ 30, `nightlyRate` at most 2 decimals; violations are `400` with the field named | Marking review |
+| Media types | Not specified | Endpoints declare `application/json` for requests and responses; YAML (available through springdoc's dependency) is refused with 415/406; errors are always JSON | Final review |
+| Idempotency-key scope | Not specified | Documented as global, not per client; clients use a fresh UUID per booking attempt | Final review |
+| Lock orchestration | `CabinLocks` component (§6.4) | Cabin locking in `concurrency/CabinLockRegistry`; which locks a booking write needs, and the recheck-retry loop, in `service/BookingLocks` | Final review |
 | Availability search | Not in scope | New `GET /api/cabins/available?checkIn=&checkOut=&guests=`: free cabins with a price quote; missing query parameters return `ApiError` | Improvement beyond the brief |
 
 Details and reasons are in `docs/IMPLEMENTATION_DECISIONS.md`.

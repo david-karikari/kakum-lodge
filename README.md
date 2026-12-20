@@ -18,6 +18,7 @@ On top of the starter project it adds the lab's booking rules, without changing 
   e.g. a UUID). A retry with the same key and body returns the original `201` and `Location` with
   `Idempotent-Replayed: true` and creates nothing. The same key with a different body is `409`. Failed
   requests don't use up the key. Keys are kept for 24 hours (`lodge.idempotency.ttl`, must be positive).
+  Keys are global, not per client, so use a fresh UUID for each booking attempt.
 - **Booking history.** Creation, updates and cancellation are recorded with before/after values at
   `GET /api/bookings/{id}/history`, including for cancelled bookings. Seeded bookings start with an empty history.
 - **Agreed price.** Bookings include `nights` and `totalPrice` (each night at the cabin's rate when booked,
@@ -29,6 +30,8 @@ On top of the starter project it adds the lab's booking rules, without changing 
   existing booking (`409`).
 - **Concurrency.** Writes are coordinated with one lock per cabin, taken in a fixed order, so concurrent
   requests can't double-book a cabin and different cabins are booked in parallel.
+- **JSON only.** Requests and responses are `application/json`; other body types get `415`, and asking for
+  another response type gets `406`.
 - **Consistent errors.** Every error uses the `ApiError` body (`timestamp, status, error, message, fields`):
   `400`/`404`/`409`, and also `405` (with `Allow`), `415` (with `Accept`), unknown URLs and unexpected `500`s,
   which never expose internal details.
@@ -43,7 +46,7 @@ The included Maven wrapper downloads Maven 3.10.1 on first use, so only JDK 21 (
 
 ```bash
 ./mvnw spring-boot:run      # starts the API on http://localhost:8080   (Windows: mvnw.cmd spring-boot:run)
-./mvnw test                 # runs all 151 tests                         (Windows: mvnw.cmd test)
+./mvnw test                 # runs all 157 tests                         (Windows: mvnw.cmd test)
 ./mvnw test -Dtest=LockRetryTest     # one test class
 ```
 

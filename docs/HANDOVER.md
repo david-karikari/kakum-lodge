@@ -21,7 +21,8 @@ HTTP ─▶ controller ─▶ service ─────────────▶
         status        idempotency, pricing,   BookingHistoryRepository
         codes)        history)
           │               │
-          │               ├─▶ concurrency.CabinLockRegistry   (one lock per cabin)
+          │               ├─▶ service.BookingLocks           (which cabin locks a write needs, recheck-retry)
+          │               │     └─▶ concurrency.CabinLockRegistry (one lock per cabin, ascending order)
           │               ├─▶ service.IdempotencyRegistry      (Idempotency-Key store)
           │               └─▶ service.BookingPriceCalculator   (per-night pricing)
           ▼
@@ -51,14 +52,15 @@ All under `src/main/java/com/kakum/lodge/`.
 
 | Class | What to know |
 | --- | --- |
-| `service/BookingService` | The heart of the rules. `create`, `update`, `delete` (cancel), `history`. Lock-free pre-checks in `checkRequest` (cabin exists → 404, check-out after check-in and ≤ 365 nights → 400). Under the cabin lock: capacity, overlap, price, save, history. `underBookingLocks` implements read-lock-recheck-retry for update/cancel (`MAX_LOCK_ATTEMPTS = 10`, then 409). `recordOrUndo` reverts a write if its history event cannot be recorded. |
+| `service/BookingService` | The heart of the rules. `create`, `update`, `delete` (cancel), `history`. Lock-free pre-checks in `checkRequest` (cabin exists → 404, check-out after check-in and ≤ 365 nights → 400). Under the cabin lock (taken through `BookingLocks`): capacity, overlap, price, save, history. `recordOrUndo` reverts a write if its history event cannot be recorded. |
+| `service/BookingLocks` | `forNewBooking(cabinId, write)` locks the booking's cabin. `forExistingBooking(id, targetCabinId, write)` implements read-lock-recheck-retry for update and cancel: lock the current (and target) cabin, re-read, retry if the booking moved, at most `MAX_LOCK_ATTEMPTS = 10` times, then 409. |
 | `concurrency/CabinLockRegistry` | `withCabinLocks(ids, action)`: locks distinct cabin ids in ascending order, runs the action, unlocks in reverse in `finally`. Lock objects are never removed. |
 | `service/IdempotencyRegistry` | `createOnce(key, request, creator)`: striped per-key lock (64 stripes); replays the stored response for an equal request, 409 for a different one, stores only successful creations; entries expire after `lodge.idempotency.ttl`. |
 | `service/BookingPriceCalculator` | `totalFor(cabin, in, out)`: sums `nightlyRateFor(cabin, night)` per night, `BigDecimal`, 2 decimals `HALF_UP`. Seasonal pricing goes in `nightlyRateFor`. |
 | `repository/BookingHistoryRepository` | `append` (atomic, immutable per-booking list, global increasing `eventId`) and `findByBookingId`. No update or delete. |
 | `service/CabinService` | Cabin CRUD. `update` takes the cabin lock (rate changes coordinate with pricing) and returns 409 if `sleeps` would drop below an existing booking's guests; `delete` returns 409 while the cabin has active bookings. |
 | `service/AvailabilityService` | `findAvailable(in, out, guests)`: the same date checks as a booking (`BookingService.checkStayDates`), then the cabins that sleep enough guests and have no overlapping booking, priced with `BookingPriceCalculator`, cheapest first. Read-only and lock-free (a snapshot). |
-| `web/GlobalExceptionHandler` | Maps the three business exceptions, Bean Validation, malformed JSON, path/query type errors and missing query parameters to `ApiError`, and also 405 (with `Allow`), 415 (with `Accept`), unknown URLs (404) and unexpected exceptions (generic 500, logged with the stack trace). |
+| `web/GlobalExceptionHandler` | Maps the three business exceptions, Bean Validation, malformed JSON, path/query type errors and missing query parameters to `ApiError`, and also 405 (with `Allow`), 415 (with `Accept`), 406, unknown URLs (404) and unexpected exceptions (generic 500, logged with the stack trace). |
 
 ## 5. API endpoints
 
@@ -87,12 +89,13 @@ All under `src/main/java/com/kakum/lodge/`.
 | Dates | `checkOut` must be after `checkIn` (400), and the stay may be at most 365 nights (400, `fields.checkOut`). Past dates are accepted (deferred, see §9). |
 | Capacity | `guests` ≥ 1 (Bean Validation) and ≤ the cabin's `sleeps` (400, `fields.guests`). |
 | Input limits | `guestName` and cabin `name` at most 100 characters, `phone` at most 30, `nightlyRate` at most 2 decimal places (400, field named). |
-| Idempotency | Optional `Idempotency-Key` (1–255 characters, not blank, otherwise 400). The same key and an equal body replay the original 201. The same key with a different body is 409. Failures don't use up the key. Keys are remembered for `lodge.idempotency.ttl`. |
+| Idempotency | Optional `Idempotency-Key` (1–255 characters, not blank, otherwise 400). The same key and an equal body replay the original 201. The same key with a different body is 409. Failures don't use up the key. Keys are remembered for `lodge.idempotency.ttl`. Keys are global, not per client: clients should send a fresh UUID per booking attempt. |
 | Pricing | `totalPrice` = the sum of the nightly rate for each night, fixed when the booking is made. A cabin rate change doesn't alter existing bookings. An update re-prices only when the cabin or dates change. |
 | History | CREATED / UPDATED / CANCELLED events with before/after snapshots and a UTC timestamp, oldest first. They stay available after cancellation. Seeded bookings start with empty history. Failed or replayed requests record nothing. |
 | Cabins | A cabin with active bookings can't be deleted (409). Its `sleeps` can't be lowered below the guests of an existing booking (409), so stored bookings always satisfy the capacity rule. |
 | Availability | `GET /api/cabins/available` lists cabins with `sleeps` ≥ `guests` (default 1) and no booking overlapping the stay, cheapest first, each with `nights` and the `totalPrice` a booking would get now. A snapshot: booking a listed cabin can still return 409 if someone else got there first. |
-| Errors | Every error, including 405, 415, unknown URLs and unexpected 500s, uses `ApiError {timestamp, status, error, message, fields}`. A 500 never includes internal details. Conflict messages name the cabin and dates, never another guest's details. |
+| Media types | Requests and responses are `application/json` only (415 for another body type, 406 when only another response type is accepted). |
+| Errors | Every error, including 405, 406, 415, unknown URLs and unexpected 500s, uses `ApiError {timestamp, status, error, message, fields}`. A 500 never includes internal details. Conflict messages name the cabin and dates, never another guest's details. |
 
 ## 7. Configuration
 
@@ -102,13 +105,13 @@ All under `src/main/java/com/kakum/lodge/`.
 | `springdoc.swagger-ui.path` | `/swagger-ui.html` | |
 | `lodge.idempotency.ttl` | `PT24H` | Not set in `application.properties`; the default is in `IdempotencyRegistry`. It must be positive, or startup fails. |
 
-Constants in code: `BookingService.MAX_NIGHTS = 365`, `BookingService.MAX_LOCK_ATTEMPTS = 10`, `IdempotencyRegistry.MAX_KEY_LENGTH = 255`, 64 idempotency lock stripes.
+Constants in code: `BookingService.MAX_NIGHTS = 365`, `BookingLocks.MAX_LOCK_ATTEMPTS = 10`, `IdempotencyRegistry.MAX_KEY_LENGTH = 255`, 64 idempotency lock stripes.
 
 ## 8. Running and testing
 
 ```bash
 ./mvnw spring-boot:run      # http://localhost:8080, Swagger UI at /swagger-ui.html
-./mvnw test                 # 151 tests
+./mvnw test                 # 157 tests
 ```
 
 These need JDK 21 in `JAVA_HOME`. On Windows, use `mvnw.cmd`. Details, single-test commands and example requests are in [TESTING_GUIDE.md](TESTING_GUIDE.md).
