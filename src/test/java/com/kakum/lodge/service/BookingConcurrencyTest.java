@@ -3,6 +3,7 @@ package com.kakum.lodge.service;
 import com.kakum.lodge.dto.BookingRequest;
 import com.kakum.lodge.dto.BookingResponse;
 import com.kakum.lodge.dto.CabinRequest;
+import com.kakum.lodge.dto.CabinResponse;
 import com.kakum.lodge.exception.ConflictException;
 import com.kakum.lodge.exception.NotFoundException;
 import com.kakum.lodge.model.Booking;
@@ -16,6 +17,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 
 import static com.kakum.lodge.model.BookingEventType.CANCELLED;
@@ -23,6 +30,7 @@ import static com.kakum.lodge.model.BookingEventType.CREATED;
 import static com.kakum.lodge.model.BookingEventType.UPDATED;
 import static com.kakum.lodge.support.ConcurrentRunner.runTogether;
 import static com.kakum.lodge.support.ServiceFixture.request;
+import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -189,6 +197,69 @@ class BookingConcurrencyTest {
             // A booking made after the update finished must use the new rate.
             BookingResponse after = fx.bookingService.create(request(2, "2027-08-01", "2027-08-03", 2));
             assertThat(after.totalPrice()).isEqualTo(new BigDecimal("2000.00"));
+        }
+    }
+
+    /**
+     * Deterministic companion to the race above, which cannot fail because {@code Cabin} is immutable: while
+     * another write holds cabin 2's lock, a rate update must wait, so a booking being priced under that lock
+     * never sees the rate change half-way. Fails if {@code CabinService.update} stops taking the lock.
+     */
+    @Test
+    void aCabinRateUpdateWaitsWhileAnotherWriteHoldsTheCabinLock() throws Exception {
+        ServiceFixture fx = new ServiceFixture();   // cabin 2 (Riverside) starts at 900.00
+        CountDownLatch lockHeld = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicReference<Thread> updater = new AtomicReference<>();
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> holder = pool.submit(() -> fx.locks.withCabinLock(2L, () -> {
+                lockHeld.countDown();
+                awaitQuietly(release);
+                return null;
+            }));
+            assertThat(lockHeld.await(30, SECONDS)).isTrue();
+
+            Future<CabinResponse> update = pool.submit(() -> {
+                updater.set(Thread.currentThread());
+                return fx.cabinService.update(2L, new CabinRequest("Riverside", 4, new BigDecimal("1000.00")));
+            });
+            awaitParkedOrDone(updater, update);
+
+            assertThat(update.isDone()).as("the rate update must wait for the cabin lock").isFalse();
+            assertThat(fx.cabins.findById(2L).orElseThrow().getNightlyRate()).isEqualByComparingTo("900.00");
+
+            release.countDown();
+            assertThat(update.get(30, SECONDS).nightlyRate()).isEqualByComparingTo("1000.00");
+            holder.get(30, SECONDS);
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+            assertThat(pool.awaitTermination(30, SECONDS)).isTrue();
+        }
+    }
+
+    /** Waits (bounded, no fixed sleep) until the thread is parked waiting for a lock, or the task has finished. */
+    private static void awaitParkedOrDone(AtomicReference<Thread> thread, Future<?> task) throws TimeoutException {
+        long deadline = System.nanoTime() + SECONDS.toNanos(30);
+        while (System.nanoTime() < deadline) {
+            Thread t = thread.get();
+            if (task.isDone() || (t != null && t.getState() == Thread.State.WAITING)) {
+                return;
+            }
+            Thread.onSpinWait();
+        }
+        throw new TimeoutException("the task neither blocked nor finished within 30 s");
+    }
+
+    private static void awaitQuietly(CountDownLatch latch) {
+        try {
+            if (!latch.await(30, SECONDS)) {
+                throw new IllegalStateException("not released within 30 s");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
         }
     }
 

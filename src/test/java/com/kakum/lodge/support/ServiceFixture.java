@@ -24,9 +24,9 @@ public class ServiceFixture {
 
     public final MutableClock clock = new MutableClock(Instant.parse("2026-12-20T08:00:00Z"));
     public final CabinRepository cabins = new CabinRepository();
-    public final BookingRepository bookings = new BookingRepository();
+    public final BookingRepository bookings;
     public final BookingHistoryRepository history;
-    public final CabinLockRegistry locks = new CabinLockRegistry();
+    public final CabinLockRegistry locks;
     public final IdempotencyRegistry idempotency = new IdempotencyRegistry(clock, Duration.ofHours(24));
     public final BookingService bookingService;
     public final CabinService cabinService;
@@ -36,7 +36,14 @@ public class ServiceFixture {
     }
 
     public ServiceFixture(BookingHistoryRepository history) {
+        this(new BookingRepository(), history, new CabinLockRegistry());
+    }
+
+    /** Lets a test substitute a component, e.g. one that fails or simulates a concurrent change. */
+    public ServiceFixture(BookingRepository bookings, BookingHistoryRepository history, CabinLockRegistry locks) {
+        this.bookings = bookings;
         this.history = history;
+        this.locks = locks;
         this.bookingService = new BookingService(bookings, cabins, new BookingPriceCalculator(), locks,
                 idempotency, history, clock);
         this.cabinService = new CabinService(cabins, bookings, locks);
