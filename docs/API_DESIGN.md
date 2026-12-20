@@ -669,3 +669,20 @@ General limitation: everything is in memory. Restarting the application loses bo
 | **Q-12** | Housekeeping | `git init` with a local baseline commit (no push, no tool attribution); optionally add the Maven wrapper | Neither |
 
 Once these are agreed, Phase 2 can implement in this order: error contract → overlap + locking → history → pricing → idempotency → OpenAPI/README, running the full suite after each step.
+
+---
+
+## Appendix — Phase 2 implementation notes
+
+Phase 2 followed the Phase 2 brief where it refined this design:
+
+| Topic | This design (Phase 1) | As implemented |
+| --- | --- | --- |
+| Concurrent request with the same `Idempotency-Key` | Immediate `409` "still being processed" (Q-2) | Requests with the same key are serialised by a per-key (striped) lock; later ones wait, then replay. Failures store nothing. |
+| Key whitespace | Trimmed | Not trimmed; blank or >255 characters is `400` |
+| Error handlers | Also 405, 415, unknown path and catch-all 500 in `ApiError` shape | Only `ConflictException`, `HttpMessageNotReadableException` and `MethodArgumentTypeMismatchException` added; 405/415 keep Spring's default |
+| Lock class name | `CabinLocks` | `CabinLockRegistry` (package `concurrency`) |
+| History event fields | `sequence`, `previous`, `current` | `eventId`, `before`, `after` |
+| Response fields | `totalPrice` | `nights` and `totalPrice` |
+| Cabin rate update | No lock | Takes the cabin lock, like booking writes |
+| History append failure | Not specified | The write is reverted and the error propagates (best-effort compensation, not a transaction) |

@@ -36,9 +36,40 @@ The API description is at `http://localhost:8080/swagger-ui.html`.
 | POST | `/api/bookings` | Make a booking |
 | PUT | `/api/bookings/{id}` | Change a booking |
 | DELETE | `/api/bookings/{id}` | Cancel a booking |
+| GET | `/api/bookings/{id}/history` | Every change to a booking, oldest first (new) |
 
 The front desk depends on these endpoints, and the existing tests describe how they
 behave today. Both must still hold when you are done.
+
+## Booking rules (Phase 2)
+
+All existing paths, methods, success statuses, `Location` headers and response fields are unchanged.
+Design and rationale: [docs/API_DESIGN.md](docs/API_DESIGN.md).
+
+- **No overlapping stays.** A stay is `[checkIn, checkOut)`: the check-out day is free, so back-to-back
+  stays are fine. A booking or update that shares a night with another booking of the same cabin gets
+  `409 Conflict`; a rejected update leaves the booking unchanged.
+- **Capacity.** More guests than the cabin `sleeps` is `400` with `fields.guests`.
+- **Retry-safe creation.** `POST /api/bookings` accepts an optional `Idempotency-Key` header (1-255 characters,
+  e.g. a UUID). Repeating the request with the same key and body returns the original `201` response and
+  `Location` with `Idempotent-Replayed: true`, and creates nothing. The same key with a different body is `409`.
+  Failed requests do not use up the key. Keys are kept for 24 hours (`lodge.idempotency.ttl`).
+- **Agreed price.** Responses include `nights` and `totalPrice` (each night at the cabin's rate when booked).
+  Changing a cabin's rate does not change existing bookings. Updating a booking re-prices it only if its cabin
+  or dates change.
+- **History.** Creation, updates and cancellation are recorded with before/after values and a timestamp.
+  A cancelled booking returns `404` from `GET /api/bookings/{id}` and is not listed, but its history remains.
+  Seeded bookings start with an empty history.
+- **Cabins.** A cabin that still has active bookings cannot be deleted (`409`).
+- **Errors.** Malformed JSON and invalid path/query values return `400` in the usual `ApiError` shape
+  (`timestamp, status, error, message, fields`).
+
+### Limitations
+
+Everything is held in memory and coordinated with JVM-local locks. Bookings, history and idempotency keys are
+lost on restart, and none of the guarantees above hold across several application instances. History is
+written under the same lock as the booking change and the change is reverted if recording fails, but this is
+not a database transaction.
 
 ## What to hand in
 
