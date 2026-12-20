@@ -1,9 +1,12 @@
 package com.kakum.lodge.service;
 
+import com.kakum.lodge.concurrency.CabinLockRegistry;
 import com.kakum.lodge.dto.CabinRequest;
 import com.kakum.lodge.dto.CabinResponse;
+import com.kakum.lodge.exception.ConflictException;
 import com.kakum.lodge.exception.NotFoundException;
 import com.kakum.lodge.model.Cabin;
+import com.kakum.lodge.repository.BookingRepository;
 import com.kakum.lodge.repository.CabinRepository;
 import org.springframework.stereotype.Service;
 
@@ -13,8 +16,14 @@ import java.util.List;
 public class CabinService {
 
     private final CabinRepository cabins;
+    private final BookingRepository bookings;
+    private final CabinLockRegistry cabinLocks;
 
-    public CabinService(CabinRepository cabins) { this.cabins = cabins; }
+    public CabinService(CabinRepository cabins, BookingRepository bookings, CabinLockRegistry cabinLocks) {
+        this.cabins = cabins;
+        this.bookings = bookings;
+        this.cabinLocks = cabinLocks;
+    }
 
     public List<CabinResponse> list() { return cabins.findAll().stream().map(CabinService::toResponse).toList(); }
 
@@ -24,14 +33,29 @@ public class CabinService {
         return toResponse(cabins.save(new Cabin(null, r.name(), r.sleeps(), r.nightlyRate())));
     }
 
+    /**
+     * Runs under the cabin's lock, the same lock booking writes use, so a booking is always priced
+     * and capacity-checked against one consistent version of the cabin.
+     */
     public CabinResponse update(Long id, CabinRequest r) {
         find(id);
-        return toResponse(cabins.save(new Cabin(id, r.name(), r.sleeps(), r.nightlyRate())));
+        return cabinLocks.withCabinLock(id, () -> {
+            find(id);
+            return toResponse(cabins.save(new Cabin(id, r.name(), r.sleeps(), r.nightlyRate())));
+        });
     }
 
+    /** A cabin with active bookings cannot be deleted (409); its bookings would otherwise be orphaned. */
     public void delete(Long id) {
         find(id);
-        cabins.deleteById(id);
+        cabinLocks.withCabinLock(id, () -> {
+            find(id);
+            if (!bookings.findByCabinId(id).isEmpty()) {
+                throw new ConflictException("Cabin " + id + " has active bookings and cannot be deleted");
+            }
+            cabins.deleteById(id);
+            return Boolean.TRUE;
+        });
     }
 
     private Cabin find(Long id) {
