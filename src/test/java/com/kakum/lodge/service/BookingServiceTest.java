@@ -100,6 +100,44 @@ class BookingServiceTest {
     }
 
     @Nested
+    class StayLength {
+
+        @Test
+        void acceptsExactlyTheMaximumStay() {
+            // 2027 is not a leap year: 2027-01-01 .. 2028-01-01 is 365 nights
+            assertThat(service.create(request(3, "2027-01-01", "2028-01-01", 2)).nights())
+                    .isEqualTo(BookingService.MAX_NIGHTS);
+        }
+
+        @Test
+        void rejectsALongerStayBeforePricingAndStoresNothing() {
+            int before = service.list(null).size();
+            assertThatThrownBy(() -> service.create(request(3, "2027-01-01", "2028-01-02", 2)))
+                    .isInstanceOf(BadRequestException.class)
+                    .satisfies(e -> assertThat(((BadRequestException) e).getFields()).containsKey("checkOut"));
+            assertThat(service.list(null)).hasSize(before);
+        }
+
+        @Test
+        void rejectsAFarFutureTypoWithoutHoldingTheCabinLock() {
+            // Before the limit, pricing ~180 years (or millennia) ran under the cabin lock.
+            assertThatThrownBy(() -> service.create(request(3, "2027-01-01", "2207-01-01", 2)))
+                    .isInstanceOf(BadRequestException.class);
+            assertThatThrownBy(() -> service.create(request(3, "2027-01-01", "+100000-01-01", 2)))
+                    .isInstanceOf(BadRequestException.class);
+        }
+
+        @Test
+        void anUpdateToALongerStayIsRejectedAndLeavesTheBookingUnchanged() {
+            BookingResponse before = service.get(2L);
+            assertThatThrownBy(() -> service.update(2L, request(1, "2026-12-27", "2028-12-29", 2)))
+                    .isInstanceOf(BadRequestException.class);
+            assertThat(service.get(2L)).isEqualTo(before);
+            assertThat(service.history(2L)).isEmpty();
+        }
+    }
+
+    @Nested
     class Pricing {
 
         @Test

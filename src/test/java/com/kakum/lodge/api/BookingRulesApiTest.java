@@ -75,6 +75,21 @@ class BookingRulesApiTest {
     }
 
     @Test
+    void aStayLongerThan365NightsIs400AndIsNotStored() throws Exception {
+        mockMvc.perform(postBooking(booking(3, "2027-01-01", "2207-01-01", 2)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Stay is too long"))
+                .andExpect(jsonPath("$.fields.checkOut").value("must be at most 365 nights after check-in"));
+        mockMvc.perform(postBooking(booking(3, "2027-01-01", "+100000-01-01", 2)))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(get("/api/bookings")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
+        mockMvc.perform(postBooking(booking(3, "2027-01-01", "2028-01-01", 2)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.nights").value(365));
+    }
+
+    @Test
     void cancellingABookingFreesItsNights() throws Exception {
         mockMvc.perform(delete("/api/bookings/1")).andExpect(status().isNoContent());
         mockMvc.perform(postBooking(booking(2, "2026-12-20", "2026-12-23", 2))).andExpect(status().isCreated());
