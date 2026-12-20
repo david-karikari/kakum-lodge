@@ -1,6 +1,5 @@
 package com.kakum.lodge.service;
 
-import com.kakum.lodge.concurrency.CabinLockRegistry;
 import com.kakum.lodge.dto.BookingRequest;
 import com.kakum.lodge.dto.BookingEventResponse;
 import com.kakum.lodge.dto.BookingResponse;
@@ -23,21 +22,16 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
-import java.util.function.Function;
 
 /**
- * Booking rules and their coordination.
+ * The booking rules: dates, capacity, overlap, pricing, history and retry-safe creation.
  * <p>
  * Reads are lock-free: bookings are immutable and the repository is a concurrent map.
- * Every write runs under the lock of each cabin it touches ({@link CabinLockRegistry}), so the
+ * Every write runs inside {@link BookingLocks}, which holds the lock of each cabin it touches, so the
  * availability check and the write it guards cannot interleave with another write to that cabin.
  */
 @Service
 public class BookingService {
-
-    /** How often an update/cancel retries when the booking moved to another cabin while it waited for locks. */
-    static final int MAX_LOCK_ATTEMPTS = 10;
 
     /**
      * Longest stay accepted, in nights. Pricing walks the stay night by night under the cabin lock, so an
@@ -48,18 +42,18 @@ public class BookingService {
     private final BookingRepository bookings;
     private final CabinRepository cabins;
     private final BookingPriceCalculator priceCalculator;
-    private final CabinLockRegistry cabinLocks;
+    private final BookingLocks locks;
     private final IdempotencyRegistry idempotency;
     private final BookingHistoryRepository history;
     private final Clock clock;
 
     public BookingService(BookingRepository bookings, CabinRepository cabins,
-                          BookingPriceCalculator priceCalculator, CabinLockRegistry cabinLocks,
+                          BookingPriceCalculator priceCalculator, BookingLocks locks,
                           IdempotencyRegistry idempotency, BookingHistoryRepository history, Clock clock) {
         this.bookings = bookings;
         this.cabins = cabins;
         this.priceCalculator = priceCalculator;
-        this.cabinLocks = cabinLocks;
+        this.locks = locks;
         this.idempotency = idempotency;
         this.history = history;
         this.clock = clock;
@@ -97,7 +91,7 @@ public class BookingService {
 
     public BookingResponse create(BookingRequest r) {
         checkRequest(r);   // also guarantees we only ever lock cabins that exist
-        return cabinLocks.withCabinLock(r.cabinId(), () -> {
+        return locks.forNewBooking(r.cabinId(), () -> {
             Cabin cabin = findCabin(r.cabinId());   // re-check: the cabin may have been deleted meanwhile
             checkCapacity(cabin, r.guests());
             ensureNoOverlap(r.cabinId(), r.checkIn(), r.checkOut(), null);
@@ -113,7 +107,7 @@ public class BookingService {
     public BookingResponse update(Long id, BookingRequest r) {
         find(id);          // unknown booking is reported before anything about the request (existing behaviour)
         checkRequest(r);
-        return underBookingLocks(id, r.cabinId(), current -> {
+        return locks.forExistingBooking(id, r.cabinId(), current -> {
             Cabin cabin = findCabin(r.cabinId());
             checkCapacity(cabin, r.guests());
             ensureNoOverlap(r.cabinId(), r.checkIn(), r.checkOut(), id);
@@ -126,7 +120,7 @@ public class BookingService {
 
     /** Cancels the booking: it leaves the active bookings, freeing its nights. */
     public void delete(Long id) {
-        underBookingLocks(id, null, current -> {
+        locks.forExistingBooking(id, null, current -> {
             // History first: if recording fails, the booking has not been removed.
             history.append(id, BookingEventType.CANCELLED, clock.instant(), current, null);
             bookings.deleteById(id);
@@ -150,30 +144,6 @@ public class BookingService {
             }
             throw e;
         }
-    }
-
-    /**
-     * Read-lock-recheck-retry: read the booking's cabin without a lock, lock that cabin (and the target
-     * cabin, if any), then re-read. If the booking moved to another cabin in between, the locks held are
-     * the wrong ones, so release them and try again. {@code action} runs with the correct locks held and
-     * receives the booking as it is under those locks; it must not return {@code null}.
-     */
-    private <T> T underBookingLocks(Long bookingId, Long targetCabinId, Function<Booking, T> action) {
-        for (int attempt = 1; attempt <= MAX_LOCK_ATTEMPTS; attempt++) {
-            Long currentCabinId = find(bookingId).getCabinId();
-            List<Long> cabinIds = targetCabinId == null ? List.of(currentCabinId) : List.of(currentCabinId, targetCabinId);
-            Optional<T> result = cabinLocks.withCabinLocks(cabinIds, () -> {
-                Booking locked = find(bookingId);   // 404 if it was cancelled while we waited
-                if (!locked.getCabinId().equals(currentCabinId)) {
-                    return Optional.empty();        // moved: wrong locks, retry
-                }
-                return Optional.of(action.apply(locked));
-            });
-            if (result.isPresent()) {
-                return result.get();
-            }
-        }
-        throw new ConflictException("Booking " + bookingId + " is being changed by another request; please retry");
     }
 
     /**

@@ -24,7 +24,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * Read-lock-recheck-retry, exercised deterministically. Update and cancel read the booking's cabin without a
  * lock, lock that cabin, then re-read. These tests move the booking to another cabin in exactly that gap,
  * as a concurrent request could, and check that the service notices, retries with the right lock, and gives
- * up with a 409 after {@link BookingService#MAX_LOCK_ATTEMPTS} attempts.
+ * up with a 409 after {@link BookingLocks#MAX_LOCK_ATTEMPTS} attempts.
  * Seed booking 2: cabin 1, 2026-12-27..29, 2 guests.
  */
 class LockRetryTest {
@@ -67,7 +67,7 @@ class LockRetryTest {
                 .isInstanceOf(ConflictException.class)
                 .hasMessage("Booking 2 is being changed by another request; please retry");
 
-        assertThat(locks.requested).hasSize(BookingService.MAX_LOCK_ATTEMPTS);
+        assertThat(locks.requested).hasSize(BookingLocks.MAX_LOCK_ATTEMPTS);
         assertThat(bookings.findById(2L)).isPresent();
         assertThat(fx.bookingService.history(2L)).isEmpty();
     }

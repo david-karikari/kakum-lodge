@@ -6,6 +6,7 @@ import com.kakum.lodge.repository.BookingHistoryRepository;
 import com.kakum.lodge.repository.BookingRepository;
 import com.kakum.lodge.repository.CabinRepository;
 import com.kakum.lodge.service.AvailabilityService;
+import com.kakum.lodge.service.BookingLocks;
 import com.kakum.lodge.service.BookingPriceCalculator;
 import com.kakum.lodge.service.BookingService;
 import com.kakum.lodge.service.CabinService;
@@ -46,7 +47,7 @@ public class ServiceFixture {
         this.bookings = bookings;
         this.history = history;
         this.locks = locks;
-        this.bookingService = new BookingService(bookings, cabins, new BookingPriceCalculator(), locks,
+        this.bookingService = new BookingService(bookings, cabins, new BookingPriceCalculator(), new BookingLocks(bookings, locks),
                 idempotency, history, clock);
         this.cabinService = new CabinService(cabins, bookings, locks);
         this.availabilityService = new AvailabilityService(cabins, bookings, new BookingPriceCalculator());
