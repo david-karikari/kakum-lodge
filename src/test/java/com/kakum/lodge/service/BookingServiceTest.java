@@ -1,5 +1,6 @@
 package com.kakum.lodge.service;
 
+import com.kakum.lodge.concurrency.CabinLockRegistry;
 import com.kakum.lodge.dto.BookingEventResponse;
 import com.kakum.lodge.dto.BookingRequest;
 import com.kakum.lodge.dto.BookingResponse;
@@ -11,6 +12,7 @@ import com.kakum.lodge.model.Booking;
 import com.kakum.lodge.model.BookingEvent;
 import com.kakum.lodge.model.BookingEventType;
 import com.kakum.lodge.repository.BookingHistoryRepository;
+import com.kakum.lodge.repository.BookingRepository;
 import com.kakum.lodge.support.ServiceFixture;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -257,6 +259,26 @@ class BookingServiceTest {
             ServiceFixture failingCancel = new ServiceFixture(new FailingHistoryRepository(CANCELLED));
             assertThatThrownBy(() -> failingCancel.bookingService.delete(1L)).isInstanceOf(IllegalStateException.class);
             assertThat(failingCancel.bookings.findById(1L)).isPresent();
+        }
+    }
+
+    @Nested
+    class Compensation {
+
+        @Test
+        void ifTheUndoAlsoFailsTheOriginalErrorPropagatesWithTheUndoFailureAttached() {
+            BookingRepository undeletable = new BookingRepository() {
+                @Override
+                public void deleteById(Long id) { throw new IllegalStateException("store unavailable"); }
+            };
+            ServiceFixture failing = new ServiceFixture(undeletable, new FailingHistoryRepository(CREATED),
+                    new CabinLockRegistry());
+
+            assertThatThrownBy(() -> failing.bookingService.create(request(3, "2027-01-08", "2027-01-09", 1)))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessage("history unavailable")
+                    .satisfies(e -> assertThat(e.getSuppressed()).singleElement()
+                            .satisfies(s -> assertThat(s).hasMessage("store unavailable")));
         }
     }
 

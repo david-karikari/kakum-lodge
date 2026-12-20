@@ -143,7 +143,11 @@ public class BookingService {
         try {
             history.append(bookingId, type, clock.instant(), before, after);
         } catch (RuntimeException e) {
-            undo.run();
+            try {
+                undo.run();
+            } catch (RuntimeException undoFailure) {
+                e.addSuppressed(undoFailure);   // keep the original cause; the undo failure travels with it
+            }
             throw e;
         }
     }
