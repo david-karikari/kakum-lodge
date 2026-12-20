@@ -118,6 +118,16 @@ class IdempotencyRegistryTest {
     }
 
     @Test
+    void refusesANonPositiveTtlBecauseItWouldSilentlyDisableReplay() {
+        assertThatThrownBy(() -> new IdempotencyRegistry(clock, Duration.ZERO))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IdempotencyRegistry(clock, Duration.ofSeconds(-1)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IdempotencyRegistry(clock, null))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void rejectsBlankAndOverlongKeysButAcceptsTheMaximumLength() {
         assertThatThrownBy(() -> IdempotencyRegistry.validateKey(" "))
                 .isInstanceOf(BadRequestException.class)

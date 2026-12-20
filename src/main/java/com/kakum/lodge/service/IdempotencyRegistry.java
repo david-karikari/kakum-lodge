@@ -44,6 +44,10 @@ public class IdempotencyRegistry {
     private final Duration ttl;
 
     public IdempotencyRegistry(Clock clock, @Value("${lodge.idempotency.ttl:PT24H}") Duration ttl) {
+        if (ttl == null || ttl.isZero() || ttl.isNegative()) {
+            // A zero or negative TTL would silently disable replay, so a retry could book twice.
+            throw new IllegalArgumentException("lodge.idempotency.ttl must be positive, was " + ttl);
+        }
         this.clock = clock;
         this.ttl = ttl;
         for (int i = 0; i < STRIPES; i++) {
