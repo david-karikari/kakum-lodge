@@ -23,7 +23,7 @@ import java.net.URI;
 import java.util.List;
 
 @RestController
-@RequestMapping(value = "/api/bookings", produces = MediaType.APPLICATION_JSON_VALUE)
+@RequestMapping(value = "/api/v1/bookings", produces = MediaType.APPLICATION_JSON_VALUE)
 @Tag(name = "Bookings")
 public class BookingController {
 
@@ -94,7 +94,7 @@ public class BookingController {
     @ApiResponse(responseCode = "200", description = "The updated booking")
     @ApiResponse(responseCode = "400", description = "Invalid body, id not a number, check-out not after check-in, stay longer than 365 nights, too many guests, or malformed JSON", content = @Content(schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "404", description = "Booking or cabin not found", content = @Content(schema = @Schema(implementation = ApiError.class)))
-    @ApiResponse(responseCode = "409", description = "Another booking already has some of these nights, or the booking kept being moved by concurrent requests (retry); the booking is left unchanged", content = @Content(schema = @Schema(implementation = ApiError.class)))
+    @ApiResponse(responseCode = "409", description = "Another booking already has some of these nights, or the request clashed with a concurrent change (retry); the booking is left unchanged", content = @Content(schema = @Schema(implementation = ApiError.class)))
     public BookingResponse update(@PathVariable Long id, @Valid @RequestBody BookingRequest request) {
         return service.update(id, request);
     }
@@ -105,7 +105,7 @@ public class BookingController {
     @ApiResponse(responseCode = "204", description = "Cancelled")
     @ApiResponse(responseCode = "400", description = "id is not a number", content = @Content(schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "404", description = "No active booking with this id", content = @Content(schema = @Schema(implementation = ApiError.class)))
-    @ApiResponse(responseCode = "409", description = "The booking kept being moved by concurrent requests; nothing was cancelled, retry", content = @Content(schema = @Schema(implementation = ApiError.class)))
+    @ApiResponse(responseCode = "409", description = "The request clashed with a concurrent change; nothing was cancelled, retry", content = @Content(schema = @Schema(implementation = ApiError.class)))
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         service.delete(id);
         return ResponseEntity.noContent().build();

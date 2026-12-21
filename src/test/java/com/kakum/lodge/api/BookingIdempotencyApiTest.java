@@ -28,7 +28,7 @@ class BookingIdempotencyApiTest {
     private MockMvc mockMvc;
 
     private static MockHttpServletRequestBuilder postWithKey(String key, String body) {
-        return post("/api/bookings").contentType(MediaType.APPLICATION_JSON).header("Idempotency-Key", key).content(body);
+        return post("/api/v1/bookings").contentType(MediaType.APPLICATION_JSON).header("Idempotency-Key", key).content(body);
     }
 
     @Test
@@ -44,17 +44,17 @@ class BookingIdempotencyApiTest {
                 .andReturn();
 
         assertThat(replay.getResponse().getHeader("Location")).isEqualTo(first.getResponse().getHeader("Location"))
-                .endsWith("/api/bookings/3");
+                .endsWith("/api/v1/bookings/3");
         assertThat(replay.getResponse().getContentAsString()).isEqualTo(first.getResponse().getContentAsString());
 
-        mockMvc.perform(get("/api/bookings")).andExpect(jsonPath("$.length()").value(3));
-        mockMvc.perform(get("/api/bookings/3/history")).andExpect(jsonPath("$.length()").value(1));
+        mockMvc.perform(get("/api/v1/bookings")).andExpect(jsonPath("$.length()").value(3));
+        mockMvc.perform(get("/api/v1/bookings/3/history")).andExpect(jsonPath("$.length()").value(1));
     }
 
     @Test
     void theReplayIsTheOriginalResponseEvenAfterTheBookingChanged() throws Exception {
         String original = mockMvc.perform(postWithKey("abc-123", BODY)).andReturn().getResponse().getContentAsString();
-        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/bookings/3")
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/v1/bookings/3")
                         .contentType(MediaType.APPLICATION_JSON).content(booking(3, "2027-02-01", "2027-02-05", 2)))
                 .andExpect(status().isOk());
 
@@ -71,7 +71,7 @@ class BookingIdempotencyApiTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.message").value("Idempotency-Key has already been used with a different request"));
 
-        mockMvc.perform(get("/api/bookings")).andExpect(jsonPath("$.length()").value(3));
+        mockMvc.perform(get("/api/v1/bookings")).andExpect(jsonPath("$.length()").value(3));
     }
 
     @Test
@@ -110,13 +110,13 @@ class BookingIdempotencyApiTest {
 
     @Test
     void withoutAKeyEveryRequestIsIndependentAsBefore() throws Exception {
-        String first = mockMvc.perform(post("/api/bookings").contentType(MediaType.APPLICATION_JSON).content(BODY))
+        String first = mockMvc.perform(post("/api/v1/bookings").contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         assertThat(JsonPath.<Integer>read(first, "$.id")).isEqualTo(3);
 
         // A plain retry is not replayed; the overlap rule stops it from double-booking the cabin.
-        mockMvc.perform(post("/api/bookings").contentType(MediaType.APPLICATION_JSON).content(BODY))
+        mockMvc.perform(post("/api/v1/bookings").contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isConflict());
-        mockMvc.perform(get("/api/bookings")).andExpect(jsonPath("$.length()").value(3));
+        mockMvc.perform(get("/api/v1/bookings")).andExpect(jsonPath("$.length()").value(3));
     }
 }

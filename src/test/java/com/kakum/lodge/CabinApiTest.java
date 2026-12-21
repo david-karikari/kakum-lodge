@@ -25,7 +25,7 @@ class CabinApiTest {
 
     @Test
     void listsCabins() throws Exception {
-        mockMvc.perform(get("/api/cabins"))
+        mockMvc.perform(get("/api/v1/cabins"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(3))
                 .andExpect(jsonPath("$[0].name").value("Canopy"));
@@ -33,15 +33,15 @@ class CabinApiTest {
 
     @Test
     void createsACabin() throws Exception {
-        mockMvc.perform(post("/api/cabins").contentType(MediaType.APPLICATION_JSON).content(BODY))
+        mockMvc.perform(post("/api/v1/cabins").contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isCreated())
-                .andExpect(header().string("Location", endsWith("/api/cabins/4")))
+                .andExpect(header().string("Location", endsWith("/api/v1/cabins/4")))
                 .andExpect(jsonPath("$.sleeps").value(2));
     }
 
     @Test
     void updatesACabin() throws Exception {
-        mockMvc.perform(put("/api/cabins/3").contentType(MediaType.APPLICATION_JSON).content(BODY))
+        mockMvc.perform(put("/api/v1/cabins/3").contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(3))
                 .andExpect(jsonPath("$.name").value("Treetop"));
@@ -49,13 +49,13 @@ class CabinApiTest {
 
     @Test
     void deletesACabin() throws Exception {
-        mockMvc.perform(delete("/api/cabins/3")).andExpect(status().isNoContent());
-        mockMvc.perform(get("/api/cabins/3")).andExpect(status().isNotFound());
+        mockMvc.perform(delete("/api/v1/cabins/3")).andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/v1/cabins/3")).andExpect(status().isNotFound());
     }
 
     @Test
     void rejectsAnInvalidCabin() throws Exception {
-        mockMvc.perform(post("/api/cabins").contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(post("/api/v1/cabins").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"\",\"sleeps\":0}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fields.name").exists())

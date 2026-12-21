@@ -22,7 +22,7 @@ class OpenApiDocumentationTest {
 
     @Test
     void documentsIdempotencyConflictsHistoryAndPricing() throws Exception {
-        String create = "$.paths['/api/bookings'].post";
+        String create = "$.paths['/api/v1/bookings'].post";
         mockMvc.perform(get("/v3/api-docs"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.info.title").value("Kakum Lodge Cabins API"))
@@ -32,20 +32,20 @@ class OpenApiDocumentationTest {
                         hasItem(containsString("Keys are global, not per client"))))
                 .andExpect(jsonPath(create + ".requestBody.content.length()").value(1))
                 .andExpect(jsonPath(create + ".requestBody.content['application/json']").exists())
-                .andExpect(jsonPath("$.paths['/api/cabins'].get.responses['200'].content['application/json']").exists())
-                .andExpect(jsonPath("$.paths['/api/cabins'].get.responses['200'].content['*/*']").doesNotExist())
+                .andExpect(jsonPath("$.paths['/api/v1/cabins'].get.responses['200'].content['application/json']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/cabins'].get.responses['200'].content['*/*']").doesNotExist())
                 .andExpect(jsonPath(create + ".responses['201'].headers['Idempotent-Replayed']").exists())
                 .andExpect(jsonPath(create + ".responses['201'].headers['Location']").exists())
                 .andExpect(jsonPath(create + ".responses['409']").exists())
-                .andExpect(jsonPath("$.paths['/api/bookings/{id}'].put.responses['409']").exists())
-                .andExpect(jsonPath("$.paths['/api/bookings/{id}'].delete.responses['204']").exists())
-                .andExpect(jsonPath("$.paths['/api/bookings/{id}'].delete.responses['409']").exists())
-                .andExpect(jsonPath("$.paths['/api/bookings/{id}'].delete.responses['400']").exists())
-                .andExpect(jsonPath("$.paths['/api/bookings/{id}'].put.responses['400']").exists())
-                .andExpect(jsonPath("$.paths['/api/bookings/{id}/history'].get.responses['400']").exists())
-                .andExpect(jsonPath("$.paths['/api/cabins/{id}'].get.responses['400']").exists())
-                .andExpect(jsonPath("$.paths['/api/cabins/{id}'].delete.responses['400']").exists())
-                .andExpect(jsonPath("$.paths['/api/bookings/{id}/history'].get.operationId").value("getBookingHistory"))
+                .andExpect(jsonPath("$.paths['/api/v1/bookings/{id}'].put.responses['409']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/bookings/{id}'].delete.responses['204']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/bookings/{id}'].delete.responses['409']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/bookings/{id}'].delete.responses['400']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/bookings/{id}'].put.responses['400']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/bookings/{id}/history'].get.responses['400']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/cabins/{id}'].get.responses['400']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/cabins/{id}'].delete.responses['400']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/bookings/{id}/history'].get.operationId").value("getBookingHistory"))
                 .andExpect(jsonPath("$.components.schemas.BookingResponse.properties.nights").exists())
                 .andExpect(jsonPath("$.components.schemas.BookingResponse.properties.totalPrice").exists())
                 .andExpect(jsonPath("$.components.schemas.BookingEventResponse").exists())
@@ -54,11 +54,11 @@ class OpenApiDocumentationTest {
                 .andExpect(jsonPath("$.components.schemas.BookingRequest.properties.guests.description",
                         containsString("sleeps")))
                 .andExpect(jsonPath("$.components.schemas.ApiError").exists())
-                .andExpect(jsonPath("$.paths['/api/cabins/available'].get.operationId").value("findAvailableCabins"))
-                .andExpect(jsonPath("$.paths['/api/cabins/available'].get.parameters[*].name",
+                .andExpect(jsonPath("$.paths['/api/v1/cabins/available'].get.operationId").value("findAvailableCabins"))
+                .andExpect(jsonPath("$.paths['/api/v1/cabins/available'].get.parameters[*].name",
                         hasItem("checkIn")))
-                .andExpect(jsonPath("$.paths['/api/cabins/available'].get.responses['400']").exists())
-                .andExpect(jsonPath("$.paths['/api/cabins/{id}'].put.responses['409']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/cabins/available'].get.responses['400']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/cabins/{id}'].put.responses['409']").exists())
                 .andExpect(jsonPath("$.components.schemas.CabinAvailabilityResponse.properties.totalPrice").exists())
                 .andExpect(jsonPath("$.components.schemas.BookingRequest.properties.guestName.maxLength").value(100))
                 .andExpect(jsonPath("$.components.schemas.BookingRequest.properties.phone.maxLength").value(30))

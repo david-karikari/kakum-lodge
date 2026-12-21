@@ -29,12 +29,12 @@ class InputLimitsApiTest {
     private MockMvc mockMvc;
 
     private ResultActions postBooking(String name, String phone) throws Exception {
-        return mockMvc.perform(post("/api/bookings").contentType(MediaType.APPLICATION_JSON)
+        return mockMvc.perform(post("/api/v1/bookings").contentType(MediaType.APPLICATION_JSON)
                 .content(booking(3, "2027-06-01", "2027-06-03", 2, name, phone)));
     }
 
     private ResultActions postCabin(String name, String rate) throws Exception {
-        return mockMvc.perform(post("/api/cabins").contentType(MediaType.APPLICATION_JSON)
+        return mockMvc.perform(post("/api/v1/cabins").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"name\":\"" + name + "\",\"sleeps\":2,\"nightlyRate\":" + rate + "}"));
     }
 
@@ -52,7 +52,7 @@ class InputLimitsApiTest {
         postBooking("Ama Mensah", "1".repeat(31))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fields.phone").value("must be at most 30 characters"));
-        mockMvc.perform(get("/api/bookings")).andExpect(jsonPath("$", hasSize(2)));
+        mockMvc.perform(get("/api/v1/bookings")).andExpect(jsonPath("$", hasSize(2)));
     }
 
     @Test
@@ -69,7 +69,7 @@ class InputLimitsApiTest {
         postCabin("Treetop", "100.005")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fields.nightlyRate").value("must have at most 2 decimal places and 7 whole digits"));
-        mockMvc.perform(put("/api/cabins/3").contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(put("/api/v1/cabins/3").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Forest Family\",\"sleeps\":6,\"nightlyRate\":1200.999}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fields.nightlyRate").exists());
@@ -102,9 +102,9 @@ class InputLimitsApiTest {
         postCabin("Whole", "800")
                 .andExpect(status().isCreated())
                 .andExpect(content().string(containsString("\"nightlyRate\":800.00")));
-        mockMvc.perform(put("/api/cabins/1").contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(put("/api/v1/cabins/1").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Canopy\",\"sleeps\":2,\"nightlyRate\":700}"))
                 .andExpect(content().string(containsString("\"nightlyRate\":700.00")));
-        mockMvc.perform(get("/api/cabins/4")).andExpect(content().string(containsString("\"nightlyRate\":800.50")));
+        mockMvc.perform(get("/api/v1/cabins/4")).andExpect(content().string(containsString("\"nightlyRate\":800.50")));
     }
 }

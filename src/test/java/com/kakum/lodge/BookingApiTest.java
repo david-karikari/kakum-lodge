@@ -28,14 +28,14 @@ class BookingApiTest {
 
     @Test
     void listsBookings() throws Exception {
-        mockMvc.perform(get("/api/bookings"))
+        mockMvc.perform(get("/api/v1/bookings"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2));
     }
 
     @Test
     void listsBookingsForACabin() throws Exception {
-        mockMvc.perform(get("/api/bookings").param("cabinId", "2"))
+        mockMvc.perform(get("/api/v1/bookings").param("cabinId", "2"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].guestName").value("Efua Sarpong"));
@@ -43,23 +43,23 @@ class BookingApiTest {
 
     @Test
     void createsABooking() throws Exception {
-        mockMvc.perform(post("/api/bookings").contentType(MediaType.APPLICATION_JSON).content(BODY))
+        mockMvc.perform(post("/api/v1/bookings").contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isCreated())
-                .andExpect(header().string("Location", endsWith("/api/bookings/3")))
+                .andExpect(header().string("Location", endsWith("/api/v1/bookings/3")))
                 .andExpect(jsonPath("$.cabinId").value(3))
                 .andExpect(jsonPath("$.checkIn").value("2027-01-08"));
     }
 
     @Test
     void getsABooking() throws Exception {
-        mockMvc.perform(get("/api/bookings/1"))
+        mockMvc.perform(get("/api/v1/bookings/1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.guestName").value("Efua Sarpong"));
     }
 
     @Test
     void updatesABooking() throws Exception {
-        mockMvc.perform(put("/api/bookings/2").contentType(MediaType.APPLICATION_JSON).content(BODY))
+        mockMvc.perform(put("/api/v1/bookings/2").contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(2))
                 .andExpect(jsonPath("$.guests").value(5));
@@ -67,27 +67,27 @@ class BookingApiTest {
 
     @Test
     void deletesABooking() throws Exception {
-        mockMvc.perform(delete("/api/bookings/1")).andExpect(status().isNoContent());
-        mockMvc.perform(get("/api/bookings/1")).andExpect(status().isNotFound());
+        mockMvc.perform(delete("/api/v1/bookings/1")).andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/v1/bookings/1")).andExpect(status().isNotFound());
     }
 
     @Test
     void refusesABookingForAnUnknownCabin() throws Exception {
-        mockMvc.perform(post("/api/bookings").contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(post("/api/v1/bookings").contentType(MediaType.APPLICATION_JSON)
                         .content(BODY.replace("\"cabinId\":3", "\"cabinId\":99")))
                 .andExpect(status().isNotFound());
     }
 
     @Test
     void refusesACheckOutThatIsNotAfterCheckIn() throws Exception {
-        mockMvc.perform(post("/api/bookings").contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(post("/api/v1/bookings").contentType(MediaType.APPLICATION_JSON)
                         .content(BODY.replace("2027-01-11", "2027-01-08")))
                 .andExpect(status().isBadRequest());
     }
 
     @Test
     void rejectsAnInvalidBooking() throws Exception {
-        mockMvc.perform(post("/api/bookings").contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(post("/api/v1/bookings").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"cabinId\":3,\"guests\":0,\"guestName\":\"\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fields.checkIn").exists())

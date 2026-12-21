@@ -20,7 +20,7 @@ import java.net.URI;
 import java.util.List;
 
 @RestController
-@RequestMapping(value = "/api/cabins", produces = MediaType.APPLICATION_JSON_VALUE)
+@RequestMapping(value = "/api/v1/cabins", produces = MediaType.APPLICATION_JSON_VALUE)
 @Tag(name = "Cabins")
 public class CabinController {
 

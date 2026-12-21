@@ -16,7 +16,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** {@code GET /api/cabins/available} over HTTP: the happy path, every error path, and consistency with booking. */
+/** {@code GET /api/v1/cabins/available} over HTTP: the happy path, every error path, and consistency with booking. */
 @SpringBootTest
 @AutoConfigureMockMvc
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
@@ -26,7 +26,7 @@ class CabinAvailabilityApiTest {
     private MockMvc mockMvc;
 
     private ResultActions search(String query) throws Exception {
-        return mockMvc.perform(get("/api/cabins/available" + query));
+        return mockMvc.perform(get("/api/v1/cabins/available" + query));
     }
 
     private static void expectApiError(ResultActions result, String message) throws Exception {
@@ -71,7 +71,7 @@ class CabinAvailabilityApiTest {
         search("?checkIn=2027-03-01&checkOut=2027-03-03&guests=2").andExpect(jsonPath("$[0].cabinId").value(1))
                 .andExpect(jsonPath("$[0].totalPrice").value(1300.00));
 
-        mockMvc.perform(post("/api/bookings").contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(post("/api/v1/bookings").contentType(MediaType.APPLICATION_JSON)
                         .content(booking(1, "2027-03-01", "2027-03-03", 2)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.totalPrice").value(1300.00));
@@ -110,15 +110,15 @@ class CabinAvailabilityApiTest {
 
     @Test
     void theNewPathDoesNotShadowTheExistingCabinEndpoints() throws Exception {
-        mockMvc.perform(get("/api/cabins/3")).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(3));
-        mockMvc.perform(get("/api/cabins")).andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(3)));
+        mockMvc.perform(get("/api/v1/cabins/3")).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(3));
+        mockMvc.perform(get("/api/v1/cabins")).andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(3)));
     }
 
     @Test
     void availableIsMatchedAsALiteralPathNotAsACabinId() throws Exception {
-        // Spring prefers the literal /api/cabins/available over the pattern /api/cabins/{id}, so "available"
+        // Spring prefers the literal /api/v1/cabins/available over the pattern /api/v1/cabins/{id}, so "available"
         // is never parsed as an id: the request reaches the search and asks for its parameters.
-        mockMvc.perform(get("/api/cabins/available"))
+        mockMvc.perform(get("/api/v1/cabins/available"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fields.checkIn").value("is required"))
                 .andExpect(jsonPath("$.fields.id").doesNotExist());

@@ -20,7 +20,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 @RestController
-@RequestMapping(value = "/api/cabins/available", produces = MediaType.APPLICATION_JSON_VALUE)
+@RequestMapping(value = "/api/v1/cabins/available", produces = MediaType.APPLICATION_JSON_VALUE)
 @Tag(name = "Cabins")
 public class AvailabilityController {
 

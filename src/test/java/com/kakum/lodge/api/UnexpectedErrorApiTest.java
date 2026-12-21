@@ -36,7 +36,7 @@ class UnexpectedErrorApiTest {
         when(bookingService.get(anyLong()))
                 .thenThrow(new IllegalStateException("internal detail: connection pool exhausted at db-7"));
 
-        mockMvc.perform(get("/api/bookings/1"))
+        mockMvc.perform(get("/api/v1/bookings/1"))
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.timestamp").exists())
                 .andExpect(jsonPath("$.status").value(500))

@@ -25,11 +25,11 @@ class BookingRulesApiTest {
     private MockMvc mockMvc;
 
     private static MockHttpServletRequestBuilder postBooking(String body) {
-        return post("/api/bookings").contentType(MediaType.APPLICATION_JSON).content(body);
+        return post("/api/v1/bookings").contentType(MediaType.APPLICATION_JSON).content(body);
     }
 
     private static MockHttpServletRequestBuilder putBooking(long id, String body) {
-        return put("/api/bookings/" + id).contentType(MediaType.APPLICATION_JSON).content(body);
+        return put("/api/v1/bookings/" + id).contentType(MediaType.APPLICATION_JSON).content(body);
     }
 
     @Test
@@ -44,7 +44,7 @@ class BookingRulesApiTest {
                 .andExpect(content().string(not(containsString("Efua"))))
                 .andExpect(content().string(not(containsString("0246677889"))));
 
-        mockMvc.perform(get("/api/bookings").param("cabinId", "2"))
+        mockMvc.perform(get("/api/v1/bookings").param("cabinId", "2"))
                 .andExpect(jsonPath("$.length()").value(1));
     }
 
@@ -52,7 +52,7 @@ class BookingRulesApiTest {
     void backToBackBookingsAreAccepted() throws Exception {
         mockMvc.perform(postBooking(booking(2, "2026-12-17", "2026-12-20", 2))).andExpect(status().isCreated());
         mockMvc.perform(postBooking(booking(2, "2026-12-23", "2026-12-26", 2))).andExpect(status().isCreated());
-        mockMvc.perform(get("/api/bookings").param("cabinId", "2")).andExpect(jsonPath("$.length()").value(3));
+        mockMvc.perform(get("/api/v1/bookings").param("cabinId", "2")).andExpect(jsonPath("$.length()").value(3));
     }
 
     @Test
@@ -60,7 +60,7 @@ class BookingRulesApiTest {
         mockMvc.perform(putBooking(2, booking(2, "2026-12-22", "2026-12-24", 2)))
                 .andExpect(status().isConflict());
 
-        mockMvc.perform(get("/api/bookings/2"))
+        mockMvc.perform(get("/api/v1/bookings/2"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.cabinId").value(1))
                 .andExpect(jsonPath("$.checkIn").value("2026-12-27"))
@@ -83,7 +83,7 @@ class BookingRulesApiTest {
         mockMvc.perform(postBooking(booking(3, "2027-01-01", "+100000-01-01", 2)))
                 .andExpect(status().isBadRequest());
 
-        mockMvc.perform(get("/api/bookings")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
+        mockMvc.perform(get("/api/v1/bookings")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
         mockMvc.perform(postBooking(booking(3, "2027-01-01", "2028-01-01", 2)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.nights").value(365));
@@ -91,7 +91,7 @@ class BookingRulesApiTest {
 
     @Test
     void cancellingABookingFreesItsNights() throws Exception {
-        mockMvc.perform(delete("/api/bookings/1")).andExpect(status().isNoContent());
+        mockMvc.perform(delete("/api/v1/bookings/1")).andExpect(status().isNoContent());
         mockMvc.perform(postBooking(booking(2, "2026-12-20", "2026-12-23", 2))).andExpect(status().isCreated());
     }
 
@@ -117,13 +117,13 @@ class BookingRulesApiTest {
 
     @Test
     void aCabinsCapacityCannotDropBelowAnExistingBookingSoThatBookingStaysEditable() throws Exception {
-        mockMvc.perform(put("/api/cabins/2").contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(put("/api/v1/cabins/2").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Riverside\",\"sleeps\":2,\"nightlyRate\":900.00}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409))
                 .andExpect(jsonPath("$.message").value("Cabin 2 has a booking for 3 guests; sleeps cannot be lower than 3"))
                 .andExpect(content().string(not(containsString("Efua"))));
-        mockMvc.perform(get("/api/cabins/2")).andExpect(jsonPath("$.sleeps").value(4));
+        mockMvc.perform(get("/api/v1/cabins/2")).andExpect(jsonPath("$.sleeps").value(4));
 
         // The seed booking can still be corrected.
         mockMvc.perform(putBooking(1, booking(2, "2026-12-20", "2026-12-23", 3)))
@@ -132,12 +132,12 @@ class BookingRulesApiTest {
 
     @Test
     void aCabinWithActiveBookingsCannotBeDeleted() throws Exception {
-        mockMvc.perform(delete("/api/cabins/2"))
+        mockMvc.perform(delete("/api/v1/cabins/2"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.message").value("Cabin 2 has active bookings and cannot be deleted"));
-        mockMvc.perform(get("/api/cabins/2")).andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/cabins/2")).andExpect(status().isOk());
 
-        mockMvc.perform(delete("/api/bookings/1")).andExpect(status().isNoContent());
-        mockMvc.perform(delete("/api/cabins/2")).andExpect(status().isNoContent());
+        mockMvc.perform(delete("/api/v1/bookings/1")).andExpect(status().isNoContent());
+        mockMvc.perform(delete("/api/v1/cabins/2")).andExpect(status().isNoContent());
     }
 }

@@ -50,7 +50,7 @@ class HttpConcurrencyRestAssuredTest {
 
             List<Long> stored = bookingIdsInCabinBetween(3, checkIn, checkIn.plusDays(2));
             assertThat(stored).as("round %d stored bookings", round).containsExactly(id);
-            assertThat(given().port(port).get("/api/bookings/" + id + "/history").jsonPath().getList("type"))
+            assertThat(given().port(port).get("/api/v1/bookings/" + id + "/history").jsonPath().getList("type"))
                     .containsExactly("CREATED");
         }
     }
@@ -82,13 +82,13 @@ class HttpConcurrencyRestAssuredTest {
         if (idempotencyKey != null) {
             request.header("Idempotency-Key", idempotencyKey);
         }
-        return request.post("/api/bookings");
+        return request.post("/api/v1/bookings");
     }
 
     /** Ids of active bookings in the cabin whose stay overlaps [from, to). */
     private List<Long> bookingIdsInCabinBetween(long cabinId, LocalDate from, LocalDate to) {
         List<java.util.Map<String, Object>> bookings = given().port(port).queryParam("cabinId", cabinId)
-                .get("/api/bookings").jsonPath().getList("$");
+                .get("/api/v1/bookings").jsonPath().getList("$");
         return bookings.stream()
                 .filter(b -> LocalDate.parse((String) b.get("checkIn")).isBefore(to)
                         && from.isBefore(LocalDate.parse((String) b.get("checkOut"))))

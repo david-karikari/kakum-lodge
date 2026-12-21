@@ -2,11 +2,11 @@
   "openapi" : "3.1.0",
   "info" : {
     "title" : "Kakum Lodge Cabins API",
-    "description" : "Front-desk API for cabins and bookings.\n\n* Stays are half-open `[checkIn, checkOut)`: back-to-back stays are allowed, overlapping stays in the same cabin are rejected with 409. A stay may be at most 365 nights.\n* `POST /api/bookings` accepts an optional `Idempotency-Key` header. A retry with the same key and body replays the original 201 response (header `Idempotent-Replayed: true`); the same key with a different body is 409. Keys are kept in memory for `lodge.idempotency.ttl` (default 24 hours) and are lost on restart.\n* Bookings carry the price agreed at booking time (`totalPrice`); later cabin rate changes do not alter it.\n* `GET /api/bookings/{id}/history` returns every change to a booking, including cancellation.\n* Errors use the `ApiError` body.",
-    "version" : "1.1.0"
+    "description" : "Front-desk API for cabins and bookings. Data is stored in PostgreSQL.\n\n* **Versioning:** every endpoint is under `/api/v1`. An incompatible change will get a new prefix (`/api/v2`) while `/api/v1` keeps working.\n* Stays are half-open `[checkIn, checkOut)`: back-to-back stays are allowed, overlapping stays in the same cabin are rejected with 409. A stay may be at most 365 nights.\n* `POST /api/v1/bookings` accepts an optional `Idempotency-Key` header. A retry with the same key and body replays the original 201 response (header `Idempotent-Replayed: true`); the same key with a different body is 409. Keys are stored in the database for `lodge.idempotency.ttl` (default 24 hours), so replay also works after a restart and across instances.\n* Bookings carry the price agreed at booking time (`totalPrice`); later cabin rate changes do not alter it.\n* `GET /api/v1/bookings/{id}/history` returns every change to a booking, including cancellation.\n* A request that loses a database lock race is rejected with 409 and can be retried.\n* Errors use the `ApiError` body.",
+    "version" : "1.2.0"
   },
   "paths" : {
-    "/api/cabins/{id}" : {
+    "/api/v1/cabins/{id}" : {
       "get" : {
         "tags" : [ "Cabins" ],
         "summary" : "Fetch one cabin",
@@ -170,7 +170,7 @@
         }
       }
     },
-    "/api/bookings/{id}" : {
+    "/api/v1/bookings/{id}" : {
       "get" : {
         "tags" : [ "Bookings" ],
         "summary" : "Fetch one active booking",
@@ -273,7 +273,7 @@
             }
           },
           "409" : {
-            "description" : "Another booking already has some of these nights, or the booking kept being moved by concurrent requests (retry); the booking is left unchanged",
+            "description" : "Another booking already has some of these nights, or the request clashed with a concurrent change (retry); the booking is left unchanged",
             "content" : {
               "application/json" : {
                 "schema" : {
@@ -323,7 +323,7 @@
             }
           },
           "409" : {
-            "description" : "The booking kept being moved by concurrent requests; nothing was cancelled, retry",
+            "description" : "The request clashed with a concurrent change; nothing was cancelled, retry",
             "content" : {
               "application/json" : {
                 "schema" : {
@@ -335,7 +335,7 @@
         }
       }
     },
-    "/api/cabins" : {
+    "/api/v1/cabins" : {
       "get" : {
         "tags" : [ "Cabins" ],
         "summary" : "List the cabins",
@@ -404,7 +404,7 @@
         }
       }
     },
-    "/api/bookings" : {
+    "/api/v1/bookings" : {
       "get" : {
         "tags" : [ "Bookings" ],
         "summary" : "List active bookings, optionally for one cabin",
@@ -530,7 +530,7 @@
         }
       }
     },
-    "/api/cabins/available" : {
+    "/api/v1/cabins/available" : {
       "get" : {
         "tags" : [ "Cabins" ],
         "summary" : "Find cabins free for a stay, with a price quote",
@@ -595,7 +595,7 @@
         }
       }
     },
-    "/api/bookings/{id}/history" : {
+    "/api/v1/bookings/{id}/history" : {
       "get" : {
         "tags" : [ "Bookings" ],
         "summary" : "Every change to a booking, oldest first",
