@@ -223,6 +223,15 @@ Steps 1–4 stay in today's order so existing error statuses for existing inputs
 
 ## 5. Idempotency Contract
 
+> **Superseded in part.** This section is the Phase 1 plan. The contract a client sees is what was built (optional `Idempotency-Key` on `POST /api/bookings`, requests compared as values, replay of the original `201` with `Idempotent-Replayed: true`, `409` for the same key with a different request, nothing stored for a failed request, expiry after 24 hours, in memory only), but these details changed:
+> - **Concurrent requests with the same key (§5.3 case 5, §5.4, §5.5).** They do **not** get `409 "still being processed"`. Same-key requests queue on a per-key lock (64 striped `ReentrantLock`s in `IdempotencyRegistry`); the first creates the booking, and each later one then gets a replay of the same `201`. There is no `IN_PROGRESS` state, no `putIfAbsent` reservation and no `release`: a key is stored only after the booking was created. Decision Q-2 was changed after review; see IMPLEMENTATION_DECISIONS decision 7.
+> - **Lock order (§5.5 point 3).** The idempotency step is no longer lock-free and before the cabin lock: the key's lock is held around the whole creation, and the order is always key lock → cabin lock, never the reverse, so it cannot deadlock.
+> - **Key value (§5.2).** Whitespace is not trimmed. A blank key or one over 255 characters gets `400` with `fields: {"Idempotency-Key": "must be 1-255 characters and not blank"}`.
+> - **Retention (§5.6).** Expired keys are removed on each keyed `POST`. The 24 hours is a setting, `lodge.idempotency.ttl` (default `PT24H`); a zero or negative value stops start-up.
+> - **Key scope.** Keys are global, not per client, so clients should send a fresh UUID.
+>
+> See [The final API, as built](#the-final-api-as-built), IMPLEMENTATION_DECISIONS decision 7 and the `IdempotencyRegistry` row in HANDOVER.
+
 ### 5.1 Options considered
 
 | Option | Verdict |
@@ -293,6 +302,13 @@ Storage: `ConcurrentHashMap<String, IdempotencyEntry>`, where the entry holds th
 
 ## 6. Concurrency Strategy
 
+> **Superseded in part.** This section is the Phase 1 plan. The strategy was built as described (one `ReentrantLock` per cabin around check-then-write, locks taken in ascending cabin id, history appended inside the lock, read-lock-recheck-retry when a booking moves), but these details changed:
+> - **Classes (§6.4).** There is no `CabinLocks`. `concurrency/CabinLockRegistry` owns the lock objects and the ascending order (`withCabinLocks`, `withCabinLock`). `service/BookingLocks` decides which cabins a booking write must lock and runs the recheck-retry: at most `MAX_LOCK_ATTEMPTS = 10` attempts, then `409 "Booking … is being changed by another request; please retry"`.
+> - **Cabin updates (§6.5, last row).** A cabin update takes that cabin's lock, because it now checks capacity against existing bookings (`409` if `sleeps` would drop below a booked party).
+> - **Request flow (§6.6).** The key lock from §5 wraps the whole flow, and there are no `reserve`, `complete` or `release` calls. History records `before` and `after` snapshots, not `previous` and `current`.
+>
+> See [The final API, as built](#the-final-api-as-built), IMPLEMENTATION_DECISIONS decisions 4–6 and the `concurrency` and `service` rows in HANDOVER.
+
 ### 6.1 The race to prevent
 
 Phase 0 `R1`: overlap checking is a read ("which bookings does this cabin have?") followed by a write ("save the new one"). If two requests for overlapping dates on the same cabin run at once, both can read "no conflict" before either writes, and both succeed. `ConcurrentHashMap` makes each `get`/`put` atomic but **not the pair**.
@@ -316,7 +332,7 @@ That is the body of `BookingService.create`, `BookingService.update` and `Bookin
 
 `ReentrantLock` over `synchronized(object)`: explicit `lock()/unlock()` makes the two-lock ordering in §6.5 easy to read, and it does not pin carrier threads if virtual threads are enabled later on Java 21.
 
-### 6.4 `CabinLocks` component
+### 6.4 `CabinLocks` component (superseded; see the note at the top of §6)
 
 A small concrete `@Component` (no interface), used by `BookingService` and `CabinService`:
 
@@ -410,8 +426,8 @@ sequenceDiagram
 
 ## 7. Booking History Design
 
-> **Superseded in part.** This section is the Phase 1 plan. The design (a separate append-only store, immutable before/after snapshots, events written inside the cabin lock, a read-only history endpoint) is what was built, but four details changed:
-> - **Event id (§7.2).** The field is `eventId`, not `sequence`.
+> **Superseded in part.** This section is the Phase 1 plan. The design (a separate append-only store, immutable before/after snapshots, events written inside the cabin lock, a read-only history endpoint) is what was built, but these details changed:
+> - **Event fields (§7.2).** The fields are `eventId`, `before` and `after`, not `sequence`, `previous` and `current`.
 > - **Phone numbers (§7.2 example).** History responses mask the phone to its last 4 characters (`******4567`); the booking endpoint still shows it in full.
 > - **Storage (§7.3).** Each booking's events are an immutable list replaced as a whole, and every append takes one lock, so ids follow the order events were recorded across all bookings. There is no `CopyOnWriteArrayList` and no `AtomicLong`.
 > - **Booking ids (§7.4).** The repositories assign ids inside a `synchronized` save, not from an `AtomicLong`. Ids are still never reused.
@@ -550,6 +566,14 @@ Why this shape, and why no more:
 
 ## 9. HTTP Status and Error Contract
 
+> **Superseded in part.** The §9.1 table is the Phase 1 plan. The final status contract differs in these rows:
+> - **No "Idempotency key still in progress → `409`".** Concurrent same-key requests wait and replay `201` (see the note at the top of §5).
+> - **`checkOut` not after `checkIn`** returns `400` with `fields.checkOut`, like every other input error.
+> - **Added:** `406` for an `Accept` header the API cannot produce (for example `application/yaml`); `409` when a cabin update would cut `sleeps` below a booked party; `409` when a booking keeps moving during an update (after 10 attempts); `400` naming `fields.checkOut` for a stay over 365 nights.
+> - **`415`** is also returned for any body that is not `application/json`, including YAML.
+>
+> The complete, current table is in [The final API, as built](#the-final-api-as-built), and `docs/openapi.json` lists every status per operation.
+
 ### 9.1 Status contract
 
 | Situation | Status | Body | New? |
@@ -648,6 +672,8 @@ Design choice: keep the custom `ApiError` rather than switching to RFC 9457 `Pro
 ---
 
 ## 11. Testing Strategy
+
+> **Superseded in part.** This is the Phase 1 test plan. The test class names below are proposals; the final suite (27 classes, 180 tests, including the unchanged original tests) is listed in TESTING_GUIDE §4. The planned `CabinLocks` tests became `CabinLockRegistryTest` and `BookingLocksTest`, and the planned "in-progress → conflict" idempotency case became a test that concurrent same-key requests create one booking and replay it.
 
 Existing test classes stay untouched and serve as the regression suite. New tests go in new classes.
 
