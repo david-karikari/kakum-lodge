@@ -86,7 +86,9 @@ class AvailabilityServiceTest {
     @Test
     void appliesTheSameStayRulesAsBookingAndRequiresAtLeastOneGuest() {
         assertThatThrownBy(() -> search("2027-01-08", "2027-01-08", 1))
-                .isInstanceOf(BadRequestException.class).hasMessage("Check-out must be after check-in");
+                .isInstanceOf(BadRequestException.class).hasMessage("Check-out must be after check-in")
+                .satisfies(e -> assertThat(((BadRequestException) e).getFields())
+                        .containsEntry("checkOut", "must be after check-in"));
         assertThatThrownBy(() -> search("2027-01-01", "2028-01-02", 1))
                 .isInstanceOf(BadRequestException.class)
                 .satisfies(e -> assertThat(((BadRequestException) e).getFields()).containsKey("checkOut"));

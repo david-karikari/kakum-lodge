@@ -109,7 +109,8 @@ class BookingRulesApiTest {
         // Invalid dates are still 400 before overlap is considered.
         mockMvc.perform(postBooking(booking(2, "2026-12-22", "2026-12-21", 1)))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("Check-out must be after check-in"));
+                .andExpect(jsonPath("$.message").value("Check-out must be after check-in"))
+                .andExpect(jsonPath("$.fields.checkOut").value("must be after check-in"));
         // Unknown booking on update is still 404.
         mockMvc.perform(putBooking(999, booking(3, "2027-01-08", "2027-01-11", 2))).andExpect(status().isNotFound());
     }

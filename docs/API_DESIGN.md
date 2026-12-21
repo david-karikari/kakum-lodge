@@ -40,7 +40,7 @@ On every endpoint: `405` (with `Allow`) for an unsupported method, `415` (with `
 - `BookingEventResponse = {eventId, bookingId, type: CREATED | UPDATED | CANCELLED, occurredAt, before, after}`. `before` and `after` are `BookingResponse` snapshots with the phone masked to its last 4 characters.
 - `CabinAvailabilityResponse = {cabinId, name, sleeps, nights, totalPrice}`.
 - A body with several missing fields, even `{}`, gets one `400` naming every one of them (`"must not be null"` or `"must not be blank"`).
-- `ApiError = {timestamp, status, error, message, fields}` for every error. `fields` names the offending field, for example `{"guestName": "must be at most 100 characters"}`, and is `{}` when no single field is at fault.
+- `ApiError = {timestamp, status, error, message, fields}` for every error. Every input error names its field, including the date rules (`fields.checkOut`). `fields` names the offending field, for example `{"guestName": "must be at most 100 characters"}`, and is `{}` when no single field is at fault.
 
 **Rules.**
 
@@ -492,6 +492,8 @@ What history does **not** record (limitation): *who* made the change. There is n
 
 ## 8. Pricing Design
 
+> **Superseded in part.** This section is the Phase 1 plan. §8.2 below proposed a private `nightlyRateFor` method and argued against an interface. The final code asks an injected `NightlyRatePolicy` (today `FlatNightlyRate`) for each night, so seasonal pricing is a new class with no change to the calculator; see [The final API, as built](#the-final-api-as-built) and IMPLEMENTATION_DECISIONS decisions 10 and 15. The rest of §8 (per-night totals, stored prices, `BigDecimal` scale 2) is unchanged.
+
 ### 8.1 Decisions
 
 - At creation, compute and store the **agreed total** on the booking: `totalPrice = Σ rate(cabin, night)` over every night in `[checkIn, checkOut)`. Today `rate(cabin, night) = cabin.nightlyRate` for every night, so this equals `nightlyRate × nights`.
@@ -759,7 +761,7 @@ Phase 2 followed the Phase 2 brief where it refined this design:
 | History privacy | Full snapshots | History responses mask the phone to its last 4 characters; the booking endpoint still shows it in full | Code review |
 | Seed data | In repository constructors | `src/main/resources/seed-data.json`, loaded at start-up by `config/SeedData`, seed prices from the calculator | Code review |
 | Money format and missing fields | Not specified | `nightlyRate` stored and returned with 2 decimals; `guests` and `sleeps` are boxed so `{}` reports every missing field, not only the first number | Final marking |
-| Pricing seam | `protected nightlyRateFor` | `NightlyRatePolicy` interface with `FlatNightlyRate`; seasonal pricing is a new policy class | SOLID review |
+| Pricing seam | private `nightlyRateFor` (§8.2), then `protected` | `NightlyRatePolicy` interface with `FlatNightlyRate`; seasonal pricing is a new policy class | SOLID review |
 | Published spec | Runtime only | Committed `docs/openapi.json`, kept in sync by `OpenApiSnapshotTest` | SOLID review |
 | Availability search | Not in scope | New `GET /api/cabins/available?checkIn=&checkOut=&guests=`: free cabins with a price quote; missing query parameters return `ApiError` | Improvement beyond the brief |
 

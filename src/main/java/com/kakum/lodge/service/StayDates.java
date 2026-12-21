@@ -25,7 +25,8 @@ public final class StayDates {
      */
     public static void check(LocalDate checkIn, LocalDate checkOut) {
         if (!checkOut.isAfter(checkIn)) {
-            throw new BadRequestException("Check-out must be after check-in");
+            throw new BadRequestException("Check-out must be after check-in",
+                    Map.of("checkOut", "must be after check-in"));
         }
         if (ChronoUnit.DAYS.between(checkIn, checkOut) > MAX_NIGHTS) {
             throw new BadRequestException("Stay is too long",

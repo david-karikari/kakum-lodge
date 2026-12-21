@@ -100,6 +100,8 @@ class CabinAvailabilityApiTest {
     @Test
     void invalidStaysAndPartySizesAre400() throws Exception {
         expectApiError(search("?checkIn=2027-01-11&checkOut=2027-01-08"), "Check-out must be after check-in");
+        search("?checkIn=2027-01-11&checkOut=2027-01-08")
+                .andExpect(jsonPath("$.fields.checkOut").value("must be after check-in"));
         expectApiError(search("?checkIn=2027-01-01&checkOut=2028-01-02"), "Stay is too long");
         expectApiError(search("?checkIn=2027-01-08&checkOut=2027-01-11&guests=0"), "Invalid request");
         search("?checkIn=2027-01-08&checkOut=2027-01-11&guests=0")
