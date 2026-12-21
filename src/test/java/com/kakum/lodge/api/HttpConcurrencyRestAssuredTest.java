@@ -19,9 +19,8 @@ import static io.restassured.RestAssured.given;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Real HTTP against the embedded server on a random port, so requests run on Tomcat's worker threads
- * end to end (JSON, controller, service, locks). Each round uses its own dates and keys, so rounds
- * do not depend on each other and the shared context needs no reset.
+ * Real HTTP on a random port, so requests run end to end on Tomcat's worker threads. Each round uses its own
+ * dates and keys, so rounds do not depend on each other.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class HttpConcurrencyRestAssuredTest {

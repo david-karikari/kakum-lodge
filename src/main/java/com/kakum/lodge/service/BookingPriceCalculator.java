@@ -8,11 +8,7 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 
-/**
- * Prices a stay night by night over {@code [checkIn, checkOut)}, asking the {@link NightlyRatePolicy} for
- * each night. Summing per night already handles stays that cross a season boundary, so seasonal pricing is
- * a new policy, not a change here.
- */
+/** Prices a stay night by night, so a stay that crosses a season boundary needs no special case. */
 @Component
 public class BookingPriceCalculator {
 

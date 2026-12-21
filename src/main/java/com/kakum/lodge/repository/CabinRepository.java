@@ -8,10 +8,7 @@ import org.springframework.stereotype.Repository;
 import java.util.List;
 import java.util.Optional;
 
-/**
- * Cabins in PostgreSQL (table {@code cabin}). Ids come from an identity column. Seed data is loaded by
- * {@code config.SeedData}, not here.
- */
+/** Cabins; ids come from an identity column. */
 @Repository
 public class CabinRepository {
 
@@ -37,17 +34,15 @@ public class CabinRepository {
     }
 
     /**
-     * Reads the cabin and locks its row ({@code SELECT … FOR UPDATE}) until the current transaction ends. Every
-     * booking write and every cabin update or delete takes this lock first, so the checks they make against the
-     * cabin and its bookings cannot interleave with another write to the same cabin, in this or any other
-     * application instance. Must be called inside a transaction.
+     * Locks the cabin's row until the transaction ends. Every booking write and every cabin update or delete takes
+     * this lock first, so their checks cannot interleave with another write to the same cabin, on any instance.
      */
     public Optional<Cabin> lockById(Long id) {
         return jdbc.sql("SELECT id, name, sleeps, nightly_rate FROM cabin WHERE id = ? FOR UPDATE")
                 .param(id).query(CABIN).optional();
     }
 
-    /** Inserts a cabin without an id (the database assigns one) or updates the cabin with the given id. */
+    /** Inserts a cabin without an id, updates one with an id. */
     public Cabin save(Cabin cabin) {
         if (cabin.getId() == null) {
             Long id = jdbc.sql("INSERT INTO cabin (name, sleeps, nightly_rate) VALUES (?, ?, ?) RETURNING id")

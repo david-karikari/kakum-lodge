@@ -17,19 +17,14 @@ import java.time.ZoneOffset;
 import java.util.List;
 
 /**
- * Append-only booking history in PostgreSQL (table {@code booking_event}), kept separately from the active
- * bookings so that cancelled bookings keep their history while disappearing from the normal booking endpoints.
- * <p>
- * Snapshots are stored as JSON, so a past version of a booking is kept exactly as it was. An event is appended
- * in the same transaction as the write it describes: if either fails, both are rolled back, so the history never
- * misses a change and never records one that did not happen. Event ids come from an identity column. Events of
- * one booking are written while its row (or, at creation, its cabin's row) is locked, so their ids follow the order
- * of its changes. There is deliberately no update or delete operation.
+ * Append-only history in {@code booking_event}, separate from the active bookings so a cancelled booking keeps
+ * its history. Snapshots are stored as JSON. Events are appended in the transaction of the change they record,
+ * while the booking (or, at creation, its cabin) is locked, so a booking's event ids follow the order of its changes.
  */
 @Repository
 public class BookingHistoryRepository {
 
-    /** A private mapper, so the stored format does not change with the web layer's JSON settings. */
+    /** Independent of the web layer's JSON settings, so the stored format cannot change by accident. */
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private final JdbcClient jdbc;
@@ -49,7 +44,6 @@ public class BookingHistoryRepository {
         return new BookingEvent(eventId, bookingId, type, occurredAt, before, after);
     }
 
-    /** The booking's events, oldest first, as an immutable list; empty if it has none. */
     public List<BookingEvent> findByBookingId(Long bookingId) {
         return List.copyOf(jdbc.sql("""
                         SELECT event_id, booking_id, type, occurred_at, before_snapshot, after_snapshot
@@ -74,7 +68,7 @@ public class BookingHistoryRepository {
         return value == null ? null : JSON.readValue(value, Snapshot.class).toBooking();
     }
 
-    /** The stored form of a booking version. Field names are part of the stored data: rename with a migration. */
+    /** Stored as JSON: renaming a field needs a data migration. */
     record Snapshot(Long id, Long cabinId, LocalDate checkIn, LocalDate checkOut, int guests,
                             String guestName, String phone, BigDecimal totalPrice) {
 

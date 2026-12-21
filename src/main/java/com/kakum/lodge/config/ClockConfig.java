@@ -5,7 +5,7 @@ import org.springframework.context.annotation.Configuration;
 
 import java.time.Clock;
 
-/** A single source of "now", so tests can control time (idempotency expiry, history timestamps). */
+/** The single source of "now", replaceable in tests. */
 @Configuration
 public class ClockConfig {
 

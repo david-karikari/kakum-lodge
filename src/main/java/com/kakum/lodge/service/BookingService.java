@@ -25,13 +25,8 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * The booking rules: dates, capacity, overlap, pricing, history and retry-safe creation.
- * <p>
- * Reads take no locks. Every write is one database transaction: {@link BookingLocks} first locks the rows of
- * the booking and each cabin it touches, so the availability check and the write it guards cannot interleave
- * with another write to that cabin, on this or any other instance. The history event is written in the same
- * transaction, so a change and its history are committed together or not at all. The database's exclusion
- * constraint backs up the overlap check.
+ * The booking rules. Each write is one transaction: it locks its rows through {@link BookingLocks}, then checks,
+ * writes and records history, so a change and its history are committed together or not at all.
  */
 @Service
 public class BookingService {
@@ -63,10 +58,7 @@ public class BookingService {
 
     public BookingResponse get(Long id) { return BookingMapper.toResponse(find(id)); }
 
-    /**
-     * The booking's history, oldest first. Works for cancelled bookings too. A booking that exists but has
-     * never changed since it was seeded has an empty history; an id never seen is a 404.
-     */
+    /** Works for cancelled bookings; a seeded booking that never changed has an empty history. */
     public List<BookingEventResponse> history(Long id) {
         List<BookingEvent> events = history.findByBookingId(id);
         if (events.isEmpty() && bookings.findById(id).isEmpty()) {
@@ -75,10 +67,7 @@ public class BookingService {
         return events.stream().map(BookingMapper::toEventResponse).toList();
     }
 
-    /**
-     * Creates a booking. With an {@code idempotencyKey} (the optional Idempotency-Key header), a repeat of an
-     * earlier successful request replays its response instead of creating another booking.
-     */
+    /** With an {@code idempotencyKey}, a repeat of an earlier successful request replays its response. */
     @Transactional
     public BookingCreation create(BookingRequest request, String idempotencyKey) {
         if (idempotencyKey == null) {
@@ -89,9 +78,9 @@ public class BookingService {
 
     @Transactional
     public BookingResponse create(BookingRequest request) {
-        checkRequest(request);   // also guarantees we only ever lock cabins that exist
+        checkRequest(request);
         return locks.forNewBooking(request.cabinId(), () -> {
-            Cabin cabin = findCabin(request.cabinId());   // re-check: the cabin may have been deleted meanwhile
+            Cabin cabin = findCabin(request.cabinId());   // it may have been deleted while we waited for the lock
             checkCapacity(cabin, request.guests());
             ensureNoOverlap(request.cabinId(), request.checkIn(), request.checkOut(), null);
             BigDecimal totalPrice = priceCalculator.totalFor(cabin, request.checkIn(), request.checkOut());
@@ -104,7 +93,7 @@ public class BookingService {
 
     @Transactional
     public BookingResponse update(Long id, BookingRequest request) {
-        find(id);          // unknown booking is reported before anything about the request (existing behaviour)
+        find(id);   // an unknown booking is reported before any problem with the request
         checkRequest(request);
         return locks.forExistingBooking(id, request.cabinId(), current -> {
             Cabin cabin = findCabin(request.cabinId());
@@ -117,7 +106,6 @@ public class BookingService {
         });
     }
 
-    /** Cancels the booking: it leaves the active bookings, freeing its nights. */
     @Transactional
     public void delete(Long id) {
         locks.forExistingBooking(id, null, current -> {
@@ -127,18 +115,12 @@ public class BookingService {
         });
     }
 
-    /**
-     * Appends the history event for a write made in the same transaction. If the append fails, the exception
-     * rolls the whole transaction back, so the write is never committed without its history.
-     */
+    /** Same transaction as the write: if recording fails, the write is rolled back too. */
     private void record(Long bookingId, BookingEventType type, Booking before, Booking after) {
         history.append(bookingId, type, clock.instant(), before, after);
     }
 
-    /**
-     * Checks that need no lock and keep the original error precedence: unknown cabin (404), then dates (400).
-     * Runs before any lock is taken, so an invalid request never waits for, or holds, a row lock.
-     */
+    /** Unknown cabin (404) before bad dates (400), checked before any lock is taken. */
     private void checkRequest(BookingRequest request) {
         if (!cabins.existsById(request.cabinId())) {
             throw new NotFoundException("Cabin " + request.cabinId() + " not found");
@@ -153,11 +135,7 @@ public class BookingService {
         }
     }
 
-    /**
-     * Rejects the stay if it shares a night with another active booking of the same cabin.
-     * {@code excludedBookingId} lets an update ignore the booking being updated.
-     * The message names dates only, never the other guest's details. Caller must hold the cabin's row lock.
-     */
+    /** The message names dates only, never the other guest. Caller must hold the cabin's lock. */
     private void ensureNoOverlap(Long cabinId, LocalDate checkIn, LocalDate checkOut, Long excludedBookingId) {
         bookings.findByCabinId(cabinId).stream()
                 .filter(existing -> !Objects.equals(existing.getId(), excludedBookingId))
@@ -169,7 +147,7 @@ public class BookingService {
                 });
     }
 
-    /** Keeps the agreed price unless the stay itself (cabin or dates) changes; then prices at today's rate. */
+    /** The agreed price stays unless the cabin or dates change. */
     private BigDecimal priceForUpdate(Booking current, Cabin targetCabin, BookingRequest request) {
         return current.isSameStay(request.cabinId(), request.checkIn(), request.checkOut())
                 ? current.getTotalPrice()

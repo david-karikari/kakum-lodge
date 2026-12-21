@@ -5,12 +5,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.Instant;
 
-/**
- * One history entry; {@code before} is null for CREATED and {@code after} is null for CANCELLED.
- * Snapshots show the phone number masked to its last 4 characters.
- */
 public record BookingEventResponse(
-        @Schema(description = "Unique, and increasing in the order events were recorded across all bookings") long eventId,
+        @Schema(description = "Unique; increases with each change to the same booking") long eventId,
         Long bookingId,
         BookingEventType type,
         Instant occurredAt,

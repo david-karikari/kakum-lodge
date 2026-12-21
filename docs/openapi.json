@@ -848,7 +848,7 @@
           "eventId" : {
             "type" : "integer",
             "format" : "int64",
-            "description" : "Unique, and increasing in the order events were recorded across all bookings"
+            "description" : "Unique; increases with each change to the same booking"
           },
           "bookingId" : {
             "type" : "integer",

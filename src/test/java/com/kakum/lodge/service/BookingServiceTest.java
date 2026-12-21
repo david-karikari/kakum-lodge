@@ -145,7 +145,6 @@ class BookingServiceTest {
 
         @Test
         void rejectsAFarFutureTypoWithoutHoldingTheCabinLock() {
-            // Before the limit, pricing ~180 years (or millennia) ran under the cabin lock.
             assertThatThrownBy(() -> service.create(request(3, "2027-01-01", "2207-01-01", 2)))
                     .isInstanceOf(BadRequestException.class);
             assertThatThrownBy(() -> service.create(request(3, "2027-01-01", "+100000-01-01", 2)))

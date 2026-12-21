@@ -10,10 +10,7 @@ import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
 
-/**
- * A cabin as sent by the front desk. {@code sleeps} is an {@code Integer} so a missing value is reported
- * together with the other missing fields. The rate is stored with 2 decimal places (see {@code Cabin}).
- */
+/** {@code sleeps} is an {@code Integer} so a missing value is reported together with the other missing fields. */
 public record CabinRequest(
         @Schema(description = "At most " + CabinRequest.MAX_NAME_LENGTH + " characters", example = "Treetop")
         @NotBlank @Size(max = CabinRequest.MAX_NAME_LENGTH,

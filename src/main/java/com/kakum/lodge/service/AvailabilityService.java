@@ -14,11 +14,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Answers the front desk's question "which cabins can take this party for these dates, and at what price?"
- * using the same overlap rule, capacity rule and price calculation as booking creation.
- * <p>
- * Read-only and lock-free: the result is a snapshot. A cabin listed here can still be taken by another
- * request a moment later, in which case creating the booking returns 409 as usual.
+ * Applies the booking rules (overlap, capacity, price) without booking. The result is a snapshot: a cabin listed
+ * here can be taken a moment later, and that booking attempt then gets the usual 409.
  */
 @Service
 public class AvailabilityService {
@@ -34,7 +31,6 @@ public class AvailabilityService {
         this.priceCalculator = priceCalculator;
     }
 
-    /** Free cabins that sleep at least {@code guests}, cheapest first (then by cabin id). */
     public List<CabinAvailabilityResponse> findAvailable(LocalDate checkIn, LocalDate checkOut, int guests) {
         StayDates.check(checkIn, checkOut);
         if (guests < 1) {

@@ -35,10 +35,8 @@ public class CabinService {
     }
 
     /**
-     * Runs in a transaction holding the cabin's row lock, the same lock booking writes take, so a booking is
-     * always priced and capacity-checked against one consistent version of the cabin.
-     * Capacity cannot drop below the largest party already booked into the cabin (409);
-     * those bookings would otherwise break the capacity rule and could no longer be edited.
+     * Holds the cabin's row lock, like booking writes, so no booking is priced or capacity-checked against a cabin
+     * that is half-way through changing. {@code sleeps} cannot drop below the largest booked party.
      */
     @Transactional
     public CabinResponse update(Long id, CabinRequest request) {
@@ -51,7 +49,6 @@ public class CabinService {
         return CabinMapper.toResponse(cabins.save(new Cabin(id, request.name(), request.sleeps(), request.nightlyRate())));
     }
 
-    /** A cabin with active bookings cannot be deleted (409); its bookings would otherwise be orphaned. */
     @Transactional
     public void delete(Long id) {
         lock(id);
@@ -61,7 +58,6 @@ public class CabinService {
         cabins.deleteById(id);
     }
 
-    /** Locks the cabin's row for the rest of the transaction; 404 if it does not exist. */
     private Cabin lock(Long id) {
         return cabins.lockById(id).orElseThrow(() -> new NotFoundException("Cabin " + id + " not found"));
     }

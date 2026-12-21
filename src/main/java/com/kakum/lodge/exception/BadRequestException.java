@@ -8,11 +8,7 @@ public class BadRequestException extends RuntimeException {
 
     public BadRequestException(String message) { this(message, Map.of()); }
 
-    /**
-     * @param fields field name → message for the {@code fields} part of the error response
-     * @throws IllegalArgumentException if {@code fields} is null or holds a null name or message, which is a
-     *         programming error: the 400 would otherwise turn into an unexplained 500 later
-     */
+    /** @param fields field name → message; a null map, name or message is rejected here rather than as a 500 later */
     public BadRequestException(String message, Map<String, String> fields) {
         super(message);
         if (fields == null) {
@@ -26,6 +22,5 @@ public class BadRequestException extends RuntimeException {
         this.fields = Map.copyOf(fields);
     }
 
-    /** Field-level details for the {@code fields} part of the error response; empty when none. */
     public Map<String, String> getFields() { return fields; }
 }

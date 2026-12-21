@@ -21,11 +21,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.reset;
 
-/**
- * A write and its history event are one transaction: if the history cannot be written, the write is rolled
- * back too and the error propagates, so the API never reports a change the history does not show, nor stores
- * one it reported as failed. The same holds for the Idempotency-Key, which is stored only with its booking.
- */
+/** A write, its history event and its Idempotency-Key are committed together or not at all. */
 @DatabaseTest
 class BookingTransactionTest {
 

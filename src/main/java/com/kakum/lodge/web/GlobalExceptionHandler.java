@@ -30,11 +30,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
-/**
- * Maps every error the API returns to the existing {@link ApiError} body. Its shape
- * ({@code timestamp, status, error, message, fields}) is part of the API contract and is unchanged.
- * Unexpected exceptions become a generic 500 whose details are logged, never returned to the client.
- */
+/** Maps every error to the {@link ApiError} body; internal details are logged, never returned. */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
@@ -56,10 +52,7 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.CONFLICT, ex.getMessage(), Map.of());
     }
 
-    /**
-     * PostgreSQL chose this request as the loser of a deadlock, or a lock could not be granted. Nothing was
-     * written (the transaction rolled back), so the client can simply retry.
-     */
+    /** A deadlock or lock failure: the transaction rolled back, so the client can simply retry. */
     @ExceptionHandler(PessimisticLockingFailureException.class)
     public ResponseEntity<ApiError> lockFailure(PessimisticLockingFailureException ex) {
         log.warn("Request lost a database lock race and was rolled back: {}", ex.getMostSpecificCause().getMessage());
@@ -73,7 +66,7 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.BAD_REQUEST, "Invalid request", fields);
     }
 
-    /** Body is not valid JSON, or a value has the wrong type or format (e.g. a bad date, or null for a number). */
+    /** Invalid JSON, or a value of the wrong type or format, such as a bad date. */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiError> unreadable(HttpMessageNotReadableException ex) {
         String field = jsonFieldPath(ex);
@@ -81,7 +74,6 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.BAD_REQUEST, "Malformed request body", fields);
     }
 
-    /** A path variable or query parameter cannot be converted, e.g. {@code /api/bookings/abc}. */
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ApiError> typeMismatch(MethodArgumentTypeMismatchException ex) {
         if (ex.getRequiredType() == LocalDate.class) {
@@ -93,20 +85,19 @@ public class GlobalExceptionHandler {
                 Map.of(ex.getName(), "must be a valid " + expected));
     }
 
-    /** A required query parameter is absent, e.g. {@code /api/cabins/available} without {@code checkIn}. */
     @ExceptionHandler(MissingServletRequestParameterException.class)
     public ResponseEntity<ApiError> missingParameter(MissingServletRequestParameterException ex) {
         return build(HttpStatus.BAD_REQUEST, "Invalid request", Map.of(ex.getParameterName(), "is required"));
     }
 
-    /** 405, keeping the standard {@code Allow} header so clients can see which methods the URL supports. */
+    /** Keeps the {@code Allow} header listing the supported methods. */
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
     public ResponseEntity<ApiError> methodNotAllowed(HttpRequestMethodNotSupportedException ex) {
         return build(HttpStatus.METHOD_NOT_ALLOWED, "Method " + ex.getMethod() + " is not supported for this URL",
                 Map.of(), ex.getHeaders());
     }
 
-    /** 415, keeping the standard {@code Accept} header that lists the supported content types. */
+    /** Keeps the {@code Accept} header listing the supported content types. */
     @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
     public ResponseEntity<ApiError> unsupportedMediaType(HttpMediaTypeNotSupportedException ex) {
         MediaType sent = ex.getContentType();
@@ -116,16 +107,12 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.UNSUPPORTED_MEDIA_TYPE, message, Map.of(), ex.getHeaders());
     }
 
-    /** A URL that matches no endpoint. */
     @ExceptionHandler(NoResourceFoundException.class)
     public ResponseEntity<ApiError> noEndpoint(NoResourceFoundException ex) {
         return build(HttpStatus.NOT_FOUND, "No endpoint " + ex.getHttpMethod() + " /" + ex.getResourcePath(), Map.of());
     }
 
-    /**
-     * Anything else. Framework errors that carry their own status (e.g. 406) keep it; every other exception is
-     * a bug, so it is logged with its stack trace and the client gets a generic 500 without internal details.
-     */
+    /** Framework errors keep their own status (such as 406); anything else is a bug: logged, and a generic 500. */
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiError> unexpected(Exception ex) {
         if (ex instanceof ErrorResponse framework) {
@@ -137,7 +124,7 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.INTERNAL_SERVER_ERROR, "Unexpected error; please try again later", Map.of());
     }
 
-    /** The JSON property path Jackson was reading when it failed (e.g. {@code checkIn}), or empty if unknown. */
+    /** The JSON property Jackson was reading when it failed, such as {@code checkIn}; empty if unknown. */
     private static String jsonFieldPath(Throwable ex) {
         for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
             if (cause instanceof JacksonException jackson) {

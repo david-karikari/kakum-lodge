@@ -5,7 +5,6 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
-/** The original seven fields are unchanged; {@code nights} and {@code totalPrice} are appended. */
 public record BookingResponse(
         Long id,
         Long cabinId,

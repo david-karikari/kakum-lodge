@@ -20,22 +20,10 @@ import java.util.Optional;
 import java.util.function.Supplier;
 
 /**
- * Remembers successful booking creations by {@code Idempotency-Key} in PostgreSQL (table
- * {@code idempotency_key}), so a retried request gets the original response instead of creating a second
- * booking, even after a restart or when the retry reaches another application instance.
- * <ul>
- *   <li>A key is stored in the same transaction as the booking it created, so a failed or rolled-back
- *       creation stores nothing and the key can be retried.</li>
- *   <li>Same key, equal request (record equality after reading the stored JSON back) → the stored response
- *       is replayed.</li>
- *   <li>Same key, different request → 409.</li>
- *   <li>Requests with the same key are serialised by a transaction-scoped advisory lock on the key's hash,
- *       so concurrent duplicates, on any instance, wait for the first one and then replay it. Unrelated keys
- *       whose hashes collide merely wait for each other briefly.</li>
- *   <li>Entries expire after the configured TTL (default 24 hours), measured with the injected {@link Clock};
- *       expired rows are deleted on each keyed creation.</li>
- * </ul>
- * Lock order is always idempotency key → booking row → cabin row(s); nothing takes them the other way round.
+ * Successful creations by {@code Idempotency-Key}, stored with the booking in one transaction so a failed creation
+ * leaves no key. Same key and request → replay; same key, different request → 409. A transaction-scoped advisory
+ * lock on the key makes concurrent duplicates, on any instance, wait for the first and replay it. Keys expire after
+ * {@code lodge.idempotency.ttl}. Lock order: key, then booking, then cabins.
  */
 @Component
 public class IdempotencyRegistry {
@@ -58,7 +46,6 @@ public class IdempotencyRegistry {
         this.ttl = ttl;
     }
 
-    /** Rejects blank keys and keys longer than {@value #MAX_KEY_LENGTH} characters with a 400. */
     public static void validateKey(String key) {
         if (key.isBlank() || key.length() > MAX_KEY_LENGTH) {
             throw new BadRequestException("Invalid Idempotency-Key header",
@@ -66,11 +53,7 @@ public class IdempotencyRegistry {
         }
     }
 
-    /**
-     * Replays the stored response for {@code key}, or runs {@code creator} and stores its result, all in one
-     * transaction (joining the caller's, if any). If {@code creator} throws, the transaction rolls back, nothing
-     * is stored and the exception propagates.
-     */
+    /** Joins the caller's transaction; if {@code creator} throws, nothing is stored. */
     @Transactional
     public BookingCreation createOnce(String key, BookingRequest request, Supplier<BookingResponse> creator) {
         validateKey(key);

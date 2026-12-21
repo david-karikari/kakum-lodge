@@ -13,17 +13,12 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Active bookings in PostgreSQL (table {@code booking}); cancelled bookings live on in the booking history.
- * <p>
- * The table's exclusion constraint {@code booking_no_overlap} refuses two bookings of one cabin that share a
- * night. The service checks overlaps first to give a message naming the clashing dates; if a write still breaks
- * the constraint, it is reported here as a {@link ConflictException}. Seed data is loaded by
- * {@code config.SeedData}, not here.
+ * Active bookings. The exclusion constraint {@code booking_no_overlap} backs up the service's overlap check;
+ * a write that still breaks it becomes a {@link ConflictException}.
  */
 @Repository
 public class BookingRepository {
 
-    /** PostgreSQL's SQLSTATE for an exclusion constraint violation. */
     private static final String EXCLUSION_VIOLATION = "23P01";
 
     private static final String COLUMNS = "id, cabin_id, check_in, check_out, guests, guest_name, phone, total_price";
@@ -43,7 +38,6 @@ public class BookingRepository {
         return jdbc.sql("SELECT " + COLUMNS + " FROM booking ORDER BY id").query(BOOKING).list();
     }
 
-    /** The cabin's bookings in id order, read through the index on {@code (cabin_id, id)}. */
     public List<Booking> findByCabinId(Long cabinId) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM booking WHERE cabin_id = ? ORDER BY id")
                 .param(cabinId).query(BOOKING).list();
@@ -53,19 +47,12 @@ public class BookingRepository {
         return jdbc.sql("SELECT " + COLUMNS + " FROM booking WHERE id = ?").param(id).query(BOOKING).optional();
     }
 
-    /**
-     * Reads the booking and locks its row until the current transaction ends, so it cannot be moved or cancelled
-     * by another request meanwhile. Must be called inside a transaction.
-     */
+    /** Locks the booking's row until the transaction ends, so nobody else can move or cancel it meanwhile. */
     public Optional<Booking> lockById(Long id) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM booking WHERE id = ? FOR UPDATE").param(id).query(BOOKING).optional();
     }
 
-    /**
-     * Inserts a booking without an id (the database assigns one) or updates the booking with the given id.
-     *
-     * @throws ConflictException if the stay shares a night with another booking of the same cabin
-     */
+    /** Inserts a booking without an id, updates one with an id; an overlapping stay is a {@link ConflictException}. */
     public Booking save(Booking booking) {
         try {
             if (booking.getId() == null) {

@@ -9,20 +9,13 @@ import java.util.Map;
 /** The rules every stay must meet, shared by bookings and availability searches. */
 public final class StayDates {
 
-    /**
-     * Longest stay accepted, in nights. Pricing walks the stay night by night under the cabin lock, so an
-     * unbounded stay (or a typo such as 2207 for 2027) could hold the lock for minutes and block the cabin.
-     */
+    /** Pricing walks the stay night by night while holding the cabin's lock, so a typo such as 2207 must not get there. */
     public static final int MAX_NIGHTS = 365;
 
     private StayDates() {
     }
 
-    /**
-     * Check-out must be after check-in, and the stay at most {@link #MAX_NIGHTS} nights.
-     *
-     * @throws BadRequestException if either rule is broken
-     */
+    /** @throws BadRequestException unless check-out is after check-in and at most {@link #MAX_NIGHTS} nights later */
     public static void check(LocalDate checkIn, LocalDate checkOut) {
         if (!checkOut.isAfter(checkIn)) {
             throw new BadRequestException("Check-out must be after check-in",
