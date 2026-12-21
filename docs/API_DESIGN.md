@@ -410,6 +410,14 @@ sequenceDiagram
 
 ## 7. Booking History Design
 
+> **Superseded in part.** This section is the Phase 1 plan. The design (a separate append-only store, immutable before/after snapshots, events written inside the cabin lock, a read-only history endpoint) is what was built, but four details changed:
+> - **Event id (§7.2).** The field is `eventId`, not `sequence`.
+> - **Phone numbers (§7.2 example).** History responses mask the phone to its last 4 characters (`******4567`); the booking endpoint still shows it in full.
+> - **Storage (§7.3).** Each booking's events are an immutable list replaced as a whole, and every append takes one lock, so ids follow the order events were recorded across all bookings. There is no `CopyOnWriteArrayList` and no `AtomicLong`.
+> - **Booking ids (§7.4).** The repositories assign ids inside a `synchronized` save, not from an `AtomicLong`. Ids are still never reused.
+>
+> See [The final API, as built](#the-final-api-as-built), IMPLEMENTATION_DECISIONS decision 8 and the `repository` row in HANDOVER.
+
 ### 7.1 Options considered
 
 | Option | Verdict |
@@ -443,13 +451,13 @@ public record BookingEvent(
 
 Storing both sides on every event means "what changed" is visible without diffing neighbouring events, and the **previous values of seeded bookings are preserved even though they have no CREATED event** (see 7.5).
 
-### 7.3 Storage
+### 7.3 Storage (superseded; see the note at the top of §7)
 
 `BookingHistoryRepository` (concrete `@Repository`): `ConcurrentHashMap<Long, List<BookingEvent>>` keyed by booking id, values `CopyOnWriteArrayList` (rare writes, safe iteration while reading), plus an `AtomicLong` for `sequence`. Methods: `append(event)`, `findByBookingId(id)` → unmodifiable list in sequence order. Append-only: there is no update or delete method.
 
 Events are appended **inside the cabin lock** of the operation that caused them (§6.2), so for one booking the event order matches the write order. A failed operation (`400`/`404`/`409`) appends nothing. An idempotent replay appends nothing.
 
-### 7.4 Coexistence with the existing API
+### 7.4 Coexistence with the existing API (id assignment superseded; see the note at the top of §7)
 
 | Existing behaviour (tested) | Under this design |
 | --- | --- |
