@@ -13,24 +13,24 @@
 
 This section describes the API exactly as it is implemented and tested at submission. Everything after it, from §1 on, is the **original Phase 1 design record**: the options weighed and the decisions approved before any code was written. Where the build differs from that plan, the appendices at the end say what changed and why. For the reasoning behind each decision in its final form, see [IMPLEMENTATION_DECISIONS.md](IMPLEMENTATION_DECISIONS.md).
 
-**Endpoints.** All accept and return `application/json` only.
+**Endpoints.** All are under `/api/v1` and accept and return `application/json` only. The unversioned `/api/...` paths of the original project return `404`; an incompatible change in future gets `/api/v2`.
 
 | Method | URI | Success | Errors |
 | --- | --- | --- | --- |
-| GET | `/api/cabins` | 200 `CabinResponse[]` by id | — |
-| GET | `/api/cabins/{id}` | 200 `CabinResponse` | 400 (non-numeric id), 404 |
-| GET | `/api/cabins/available?checkIn&checkOut[&guests=1]` | 200 `CabinAvailabilityResponse[]`, cheapest first | 400 (missing or invalid parameter, check-out not after check-in, more than 365 nights, guests < 1) |
-| POST | `/api/cabins` | 201 + `Location`, `CabinResponse` | 400 |
-| PUT | `/api/cabins/{id}` | 200 `CabinResponse` | 400, 404, 409 (`sleeps` below a booked party) |
-| DELETE | `/api/cabins/{id}` | 204 | 404, 409 (cabin has active bookings) |
-| GET | `/api/bookings[?cabinId=]` | 200 `BookingResponse[]` by id | 400 (non-numeric `cabinId`) |
-| GET | `/api/bookings/{id}` | 200 `BookingResponse` | 400, 404 (unknown or cancelled) |
-| GET | `/api/bookings/{id}/history` | 200 `BookingEventResponse[]`, oldest first, also after cancellation | 400, 404 (id never seen) |
-| POST | `/api/bookings` (optional `Idempotency-Key`) | 201 + `Location`, `BookingResponse`; on a replay also `Idempotent-Replayed: true` | 400, 404 (cabin), 409 (overlap, or key reused with a different body) |
-| PUT | `/api/bookings/{id}` | 200 `BookingResponse` | 400, 404, 409 (overlap, or retries exhausted) |
-| DELETE | `/api/bookings/{id}` | 204 (cancels; history is kept) | 400, 404, 409 (retries exhausted) |
+| GET | `/api/v1/cabins` | 200 `CabinResponse[]` by id | — |
+| GET | `/api/v1/cabins/{id}` | 200 `CabinResponse` | 400 (non-numeric id), 404 |
+| GET | `/api/v1/cabins/available?checkIn&checkOut[&guests=1]` | 200 `CabinAvailabilityResponse[]`, cheapest first | 400 (missing or invalid parameter, check-out not after check-in, more than 365 nights, guests < 1) |
+| POST | `/api/v1/cabins` | 201 + `Location`, `CabinResponse` | 400 |
+| PUT | `/api/v1/cabins/{id}` | 200 `CabinResponse` | 400, 404, 409 (`sleeps` below a booked party) |
+| DELETE | `/api/v1/cabins/{id}` | 204 | 404, 409 (cabin has active bookings) |
+| GET | `/api/v1/bookings[?cabinId=]` | 200 `BookingResponse[]` by id | 400 (non-numeric `cabinId`) |
+| GET | `/api/v1/bookings/{id}` | 200 `BookingResponse` | 400, 404 (unknown or cancelled) |
+| GET | `/api/v1/bookings/{id}/history` | 200 `BookingEventResponse[]`, oldest first, also after cancellation | 400, 404 (id never seen) |
+| POST | `/api/v1/bookings` (optional `Idempotency-Key`) | 201 + `Location`, `BookingResponse`; on a replay also `Idempotent-Replayed: true` | 400, 404 (cabin), 409 (overlap, or key reused with a different body) |
+| PUT | `/api/v1/bookings/{id}` | 200 `BookingResponse` | 400, 404, 409 (overlap) |
+| DELETE | `/api/v1/bookings/{id}` | 204 (cancels; history is kept) | 400, 404 |
 
-On every endpoint: `405` (with `Allow`) for an unsupported method, `415` (with `Accept: application/json`) for a non-JSON body, `406` when the client accepts only a non-JSON type, `404` for an unknown URL, and a generic `500` for an unexpected failure.
+On every endpoint: `405` (with `Allow`) for an unsupported method, `415` (with `Accept: application/json`) for a non-JSON body, `406` when the client accepts only a non-JSON type, `404` for an unknown URL, a generic `500` for an unexpected failure, and on writes `409` "The request clashed with another change; please retry" if the database reports a deadlock or lock failure.
 
 **Bodies.**
 
@@ -49,16 +49,16 @@ On every endpoint: `405` (with `Allow`) for an unsupported method, `415` (with `
 | Overlap | Stays are half-open `[checkIn, checkOut)`; back-to-back stays are allowed. Only active bookings count, and an update ignores itself. |
 | Dates | Check-out after check-in; at most 365 nights. Past dates are accepted (deferred). |
 | Capacity | `guests` ≤ the cabin's `sleeps`. |
-| Idempotency | Keys are 1–255 characters, kept in memory for `lodge.idempotency.ttl` (default 24 h). Same key and equal body → replay. Same key and different body → 409. Failed requests store nothing. Concurrent requests with one key wait for the first and replay its result. Keys are global, not per client, so clients should use a fresh UUID per booking attempt. |
+| Idempotency | Keys are 1–255 characters, stored in PostgreSQL with the booking for `lodge.idempotency.ttl` (default 24 h), so replay works after a restart and on any instance. Same key and equal body → replay. Same key and different body → 409. Failed requests store nothing. Concurrent requests with one key wait for the first and replay its result. Keys are global, not per client, so clients should use a fresh UUID per booking attempt. |
 | Price | Sum of each night's rate when booked, stored on the booking. A rate change never alters an existing booking. An update re-prices only if the cabin or dates change. |
-| History | Append-only, with immutable before/after snapshots; phone masked in responses. Event ids increase in the order events were recorded across all bookings. Seeded bookings start with empty history. |
-| Concurrency | One lock per cabin around check-then-write, taken in ascending order. Changes to existing bookings use read-lock-recheck-retry, up to 10 attempts, then 409. Single JVM only. |
+| History | Append-only table, with before/after snapshots stored as JSON and written in the same transaction as the change; phone masked in responses. Event ids are unique and follow each booking's order of changes; there is no global order across bookings. Seeded bookings start with empty history. |
+| Concurrency | Each write is one transaction that locks the rows it depends on (`SELECT … FOR UPDATE`): the booking first, then cabins in ascending id order. An exclusion constraint in the database refuses overlapping stays as a backstop. Works across application instances. |
 
-**Compatibility.** The original paths, verbs, status codes and `ApiError` shape are unchanged, and the original tests pass unmodified. Intentional changes are additive (new fields, endpoints and an optional header) or stricter (input limits, phone characters, rates above 0, JSON only, `409` for capacity cuts), and are listed in the appendices.
+**Compatibility.** The original verbs, status codes and `ApiError` shape are unchanged. The paths moved under `/api/v1`; at the project owner's decision, the original tests had their URLs, and nothing else, changed to match, and they pass. Intentional changes are additive (new fields, endpoints and an optional header) or stricter (input limits, phone characters, rates above 0, JSON only, `409` for capacity cuts), and are listed in the appendices.
 
-**Known risks.** There is no authentication or authorisation. Any caller can list bookings, which show guest names and full phone numbers, and read any booking's history. History snapshots mask phone numbers to their last 4 digits but keep guest names, since a dispute needs to know who the booking was for. Ids are sequential and easy to guess. All state is in memory and in one process. These risks are accepted for the lab and listed first among future improvements in HANDOVER §10.
+**Known risks.** There is no authentication or authorisation. Any caller can list bookings, which show guest names and full phone numbers, and read any booking's history. History snapshots mask phone numbers to their last 4 digits but keep guest names, since a dispute needs to know who the booking was for. Ids are sequential and easy to guess. These risks are accepted for the lab and listed first among future improvements in HANDOVER §10.
 
-**Routing note.** `/api/cabins/available` is a literal path, and Spring prefers a literal path over the pattern `/api/cabins/{id}`, so `available` is never parsed as a cabin id. A request without parameters gets `400` asking for `checkIn` and `checkOut`; a test checks this.
+**Routing note.** `/api/v1/cabins/available` is a literal path, and Spring prefers a literal path over the pattern `/api/v1/cabins/{id}`, so `available` is never parsed as a cabin id. A request without parameters gets `400` asking for `checkIn` and `checkOut`; a test checks this.
 
 
 ---
@@ -229,6 +229,7 @@ Steps 1–4 stay in today's order so existing error statuses for existing inputs
 > - **Key value (§5.2).** Whitespace is not trimmed. A blank key or one over 255 characters gets `400` with `fields: {"Idempotency-Key": "must be 1-255 characters and not blank"}`.
 > - **Retention (§5.6).** Expired keys are removed on each keyed `POST`. The 24 hours is a setting, `lodge.idempotency.ttl` (default `PT24H`); a zero or negative value stops start-up.
 > - **Key scope.** Keys are global, not per client, so clients should send a fresh UUID.
+> - **Storage and coordination (later change).** The in-memory store and the striped locks above were themselves replaced when the API moved to PostgreSQL. Keys are now rows in the `idempotency_key` table, written in the same transaction as the booking; same-key requests are serialised by a transaction-scoped advisory lock on the key's hash, on any instance; keys survive restarts. §5.5's `ConcurrentHashMap` and §5.7's restart and multi-instance limitations no longer apply.
 >
 > See [The final API, as built](#the-final-api-as-built), IMPLEMENTATION_DECISIONS decision 7 and the `IdempotencyRegistry` row in HANDOVER.
 
@@ -306,8 +307,9 @@ Storage: `ConcurrentHashMap<String, IdempotencyEntry>`, where the entry holds th
 > - **Classes (§6.4).** There is no `CabinLocks`. `concurrency/CabinLockRegistry` owns the lock objects and the ascending order (`withCabinLocks`, `withCabinLock`). `service/BookingLocks` decides which cabins a booking write must lock and runs the recheck-retry: at most `MAX_LOCK_ATTEMPTS = 10` attempts, then `409 "Booking … is being changed by another request; please retry"`.
 > - **Cabin updates (§6.5, last row).** A cabin update takes that cabin's lock, because it now checks capacity against existing bookings (`409` if `sleeps` would drop below a booked party).
 > - **Request flow (§6.6).** The key lock from §5 wraps the whole flow, and there are no `reserve`, `complete` or `release` calls. History records `before` and `after` snapshots, not `previous` and `current`.
+> - **Database locks (later change).** The JVM locks described in this section, including the `CabinLockRegistry` and retry loop in the first bullet, were replaced when the API moved to PostgreSQL. Each write is now one transaction that takes PostgreSQL row locks (`SELECT … FOR UPDATE`): the booking's row first, then cabin rows in ascending id order, so there is no recheck-retry. The exclusion constraint suggested in §6.7 was added as a backstop. The single-JVM limitation of §6.7 no longer applies.
 >
-> See [The final API, as built](#the-final-api-as-built), IMPLEMENTATION_DECISIONS decisions 4–6 and the `concurrency` and `service` rows in HANDOVER.
+> See [The final API, as built](#the-final-api-as-built), IMPLEMENTATION_DECISIONS decisions 4–6 and the `service/BookingLocks` row in HANDOVER.
 
 ### 6.1 The race to prevent
 
@@ -431,8 +433,9 @@ sequenceDiagram
 > - **Phone numbers (§7.2 example).** History responses mask the phone to its last 4 characters (`******4567`); the booking endpoint still shows it in full.
 > - **Storage (§7.3).** Each booking's events are an immutable list replaced as a whole, and every append takes one lock, so ids follow the order events were recorded across all bookings. There is no `CopyOnWriteArrayList` and no `AtomicLong`.
 > - **Booking ids (§7.4).** The repositories assign ids inside a `synchronized` save, not from an `AtomicLong`. Ids are still never reused.
+> - **PostgreSQL (later change).** The storage and id details above were replaced when the API moved to PostgreSQL. History is the `booking_event` table, with snapshots stored as JSONB and no foreign key to `booking`; booking and event ids come from identity columns. An event is written in the same transaction as its change, so a failed history write rolls the change back (the earlier best-effort undo is gone). Event ids follow each booking's order of changes, with no global order across bookings.
 >
-> See [The final API, as built](#the-final-api-as-built), IMPLEMENTATION_DECISIONS decision 8 and the `repository` row in HANDOVER.
+> See [The final API, as built](#the-final-api-as-built), IMPLEMENTATION_DECISIONS decisions 8 and 9 and the `repository` rows in HANDOVER.
 
 ### 7.1 Options considered
 
@@ -673,7 +676,7 @@ Design choice: keep the custom `ApiError` rather than switching to RFC 9457 `Pro
 
 ## 11. Testing Strategy
 
-> **Superseded in part.** This is the Phase 1 test plan. The test class names below are proposals; the final suite (27 classes, 180 tests, including the unchanged original tests) is listed in TESTING_GUIDE §4. The planned `CabinLocks` tests became `CabinLockRegistryTest` and `BookingLocksTest`, and the planned "in-progress → conflict" idempotency case became a test that concurrent same-key requests create one booking and replay it.
+> **Superseded in part.** This is the Phase 1 test plan. The test class names below are proposals; the current suite (184 tests, running against a PostgreSQL test database, including the original tests with their URLs moved to `/api/v1`) is listed in TESTING_GUIDE §4. The planned `CabinLocks` tests became `BookingLocksTest`, which now checks database row locks, and the planned "in-progress → conflict" idempotency case became a test that concurrent same-key requests create one booking and replay it. Test isolation (§11.4) now comes from wiping and re-seeding the test database before every test method.
 
 Existing test classes stay untouched and serve as the regression suite. New tests go in new classes.
 
@@ -739,6 +742,8 @@ New Spring tests follow the existing `@DirtiesContext(AFTER_EACH_TEST_METHOD)` p
 
 General limitation: everything is in memory. Restarting the application loses bookings, history and idempotency keys. None of the guarantees above extend across restarts or across instances.
 
+> **Superseded in part.** This table is the Phase 1 view. The rows on the in-memory key store, the per-cabin `ReentrantLock` and keeping two stores in step, and the general limitation above, no longer apply: data, history and keys are stored in PostgreSQL, writes are coordinated by database row locks, and a change and its history event are committed in one transaction. See IMPLEMENTATION_DECISIONS decisions 4–9 and 21.
+
 ---
 
 ## 13. Decisions Requiring User Approval
@@ -777,6 +782,8 @@ Phase 2 followed the Phase 2 brief where it refined this design:
 | Cabin rate update | No lock | Takes the cabin lock, like booking writes |
 | History append failure | Not specified | The write is reverted and the error propagates (best-effort compensation, not a transaction) |
 
+The striped key lock, `CabinLockRegistry` and the best-effort compensation in this table were later replaced by PostgreSQL; see the last rows of the next appendix.
+
 ## Appendix — Later changes (Phase 3, Phase 4, reviews, improvement)
 
 | Topic | This design (Phase 1) | As implemented | Source |
@@ -790,13 +797,19 @@ Phase 2 followed the Phase 2 brief where it refined this design:
 | Input limits | Not in scope | `guestName` and cabin `name` ≤ 100 characters, `phone` ≤ 30, `nightlyRate` at most 2 decimals; violations are `400` with the field named | Marking review |
 | Media types | Not specified | Endpoints declare `application/json` for requests and responses; YAML (available through springdoc's dependency) is refused with 415/406; errors are always JSON | Final review |
 | Idempotency-key scope | Not specified | Documented as global, not per client; clients use a fresh UUID per booking attempt | Final review |
-| Lock orchestration | `CabinLocks` component (§6.4) | Cabin locking in `concurrency/CabinLockRegistry`; which locks a booking write needs, and the recheck-retry loop, in `service/BookingLocks` | Final review |
+| Lock orchestration | `CabinLocks` component (§6.4) | Cabin locking in `concurrency/CabinLockRegistry`; which locks a booking write needs, and the recheck-retry loop, in `service/BookingLocks` (later replaced by database row locks; see "Concurrency control" below) | Final review |
 | Phone and rate rules | Length only; rate ≥ 0 | `phone` may hold only digits, spaces and `+ ( ) - . /`; `nightlyRate` must be greater than 0 | Code review |
 | History privacy | Full snapshots | History responses mask the phone to its last 4 characters; the booking endpoint still shows it in full | Code review |
 | Seed data | In repository constructors | `src/main/resources/seed-data.json`, loaded at start-up by `config/SeedData`, seed prices from the calculator | Code review |
 | Money format and missing fields | Not specified | `nightlyRate` stored and returned with 2 decimals; `guests` and `sleeps` are boxed so `{}` reports every missing field, not only the first number | Final marking |
 | Pricing seam | private `nightlyRateFor` (§8.2), then `protected` | `NightlyRatePolicy` interface with `FlatNightlyRate`; seasonal pricing is a new policy class | SOLID review |
 | Published spec | Runtime only | Committed `docs/openapi.json`, kept in sync by `OpenApiSnapshotTest` | SOLID review |
-| Availability search | Not in scope | New `GET /api/cabins/available?checkIn=&checkOut=&guests=`: free cabins with a price quote; missing query parameters return `ApiError` | Improvement beyond the brief |
+| Availability search | Not in scope | New `GET /api/cabins/available?checkIn=&checkOut=&guests=` (now `/api/v1/cabins/available`): free cabins with a price quote; missing query parameters return `ApiError` | Improvement beyond the brief |
+| Storage | In memory (`ConcurrentHashMap`s) | PostgreSQL through Spring JDBC `JdbcClient`; schema by Flyway (`V1__create_schema.sql`); data, history and keys survive restarts | Persistence change |
+| Concurrency control | Per-cabin JVM locks (§6) | One transaction per write with PostgreSQL row locks: booking row first, then cabin rows in ascending id order; no retry loop; exclusion constraint `booking_no_overlap` as a backstop; a database deadlock or lock failure is `409` | Persistence change |
+| History write failure | Best-effort undo (Phase 2 appendix) | Written in the same transaction as the change; a failure rolls both back | Persistence change |
+| Idempotency store | In memory with striped locks (§5) | `idempotency_key` table, written with the booking; same-key requests serialised by a transaction-scoped advisory lock; works across restarts and instances | Persistence change |
+| Seed data loading | Every start | `lodge.seed.mode`: `if-empty` (default), `reset` (tests only), `none` | Persistence change |
+| API version | Unversioned `/api/...` | Every endpoint under `/api/v1`; unversioned paths return `404`; the original tests had only their URLs changed, at the project owner's decision; OpenAPI info version 1.2.0 | API versioning |
 
 Details and reasons are in `docs/IMPLEMENTATION_DECISIONS.md`.
