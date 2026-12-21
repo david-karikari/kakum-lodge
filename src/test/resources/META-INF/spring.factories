@@ -1,0 +1,1 @@
+org.springframework.test.context.TestExecutionListener=com.kakum.lodge.support.ResetDatabaseListener

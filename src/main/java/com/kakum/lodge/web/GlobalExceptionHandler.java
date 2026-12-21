@@ -5,6 +5,7 @@ import com.kakum.lodge.exception.ConflictException;
 import com.kakum.lodge.exception.NotFoundException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -53,6 +54,16 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ConflictException.class)
     public ResponseEntity<ApiError> conflict(ConflictException ex) {
         return build(HttpStatus.CONFLICT, ex.getMessage(), Map.of());
+    }
+
+    /**
+     * PostgreSQL chose this request as the loser of a deadlock, or a lock could not be granted. Nothing was
+     * written (the transaction rolled back), so the client can simply retry.
+     */
+    @ExceptionHandler(PessimisticLockingFailureException.class)
+    public ResponseEntity<ApiError> lockFailure(PessimisticLockingFailureException ex) {
+        log.warn("Request lost a database lock race and was rolled back: {}", ex.getMostSpecificCause().getMessage());
+        return build(HttpStatus.CONFLICT, "The request clashed with another change; please retry", Map.of());
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

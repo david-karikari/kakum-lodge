@@ -1,6 +1,5 @@
 package com.kakum.lodge.service;
 
-import com.kakum.lodge.concurrency.CabinLockRegistry;
 import com.kakum.lodge.dto.BookingEventResponse;
 import com.kakum.lodge.dto.BookingRequest;
 import com.kakum.lodge.dto.BookingResponse;
@@ -9,11 +8,10 @@ import com.kakum.lodge.exception.BadRequestException;
 import com.kakum.lodge.exception.ConflictException;
 import com.kakum.lodge.exception.NotFoundException;
 import com.kakum.lodge.model.Booking;
-import com.kakum.lodge.model.BookingEvent;
-import com.kakum.lodge.model.BookingEventType;
-import com.kakum.lodge.repository.BookingHistoryRepository;
-import com.kakum.lodge.repository.BookingRepository;
+import com.kakum.lodge.support.DatabaseTest;
 import com.kakum.lodge.support.ServiceFixture;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
@@ -28,10 +26,17 @@ import static com.kakum.lodge.support.ServiceFixture.request;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+@DatabaseTest
 class BookingServiceTest {
 
-    private final ServiceFixture fx = new ServiceFixture();
-    private final BookingService service = fx.bookingService;
+    @Autowired
+    private ServiceFixture fx;
+    private BookingService service;
+
+    @BeforeEach
+    void useTheRealService() {
+        service = fx.bookingService;
+    }
 
     @Nested
     class Overlaps {
@@ -73,7 +78,7 @@ class BookingServiceTest {
             assertThatThrownBy(() -> service.update(2L, request(2, "2026-12-21", "2026-12-22", 2)))
                     .isInstanceOf(ConflictException.class);
 
-            assertThat(fx.bookings.findById(2L)).containsSame(before);
+            assertThat(fx.bookings.findById(2L)).contains(before);
             assertThat(fx.history.findByBookingId(2L)).isEmpty();
         }
 
@@ -258,60 +263,6 @@ class BookingServiceTest {
             assertThat(replay.booking()).isEqualTo(first.booking());
             assertThat(fx.bookings.findAll()).hasSize(3);
             assertThat(service.history(first.booking().id())).hasSize(1);
-        }
-
-        @Test
-        void ifHistoryCannotBeRecordedTheWriteIsUndoneAndTheErrorPropagates() {
-            ServiceFixture failing = new ServiceFixture(new FailingHistoryRepository(UPDATED));
-            Booking original = failing.bookings.findById(1L).orElseThrow();
-
-            assertThatThrownBy(() -> failing.bookingService.update(1L, request(2, "2026-12-20", "2026-12-22", 1)))
-                    .isInstanceOf(IllegalStateException.class);
-            assertThat(failing.bookings.findById(1L)).containsSame(original);
-
-            ServiceFixture failingCreate = new ServiceFixture(new FailingHistoryRepository(CREATED));
-            assertThatThrownBy(() -> failingCreate.bookingService.create(request(3, "2027-01-08", "2027-01-09", 1)))
-                    .isInstanceOf(IllegalStateException.class);
-            assertThat(failingCreate.bookings.findAll()).hasSize(2);
-
-            ServiceFixture failingCancel = new ServiceFixture(new FailingHistoryRepository(CANCELLED));
-            assertThatThrownBy(() -> failingCancel.bookingService.delete(1L)).isInstanceOf(IllegalStateException.class);
-            assertThat(failingCancel.bookings.findById(1L)).isPresent();
-        }
-    }
-
-    @Nested
-    class Compensation {
-
-        @Test
-        void ifTheUndoAlsoFailsTheOriginalErrorPropagatesWithTheUndoFailureAttached() {
-            BookingRepository undeletable = new BookingRepository() {
-                @Override
-                public void deleteById(Long id) { throw new IllegalStateException("store unavailable"); }
-            };
-            ServiceFixture failing = new ServiceFixture(undeletable, new FailingHistoryRepository(CREATED),
-                    new CabinLockRegistry());
-
-            assertThatThrownBy(() -> failing.bookingService.create(request(3, "2027-01-08", "2027-01-09", 1)))
-                    .isInstanceOf(IllegalStateException.class)
-                    .hasMessage("history unavailable")
-                    .satisfies(e -> assertThat(e.getSuppressed()).singleElement()
-                            .satisfies(s -> assertThat(s).hasMessage("store unavailable")));
-        }
-    }
-
-    /** Simulates the history store failing for one event type. */
-    private static final class FailingHistoryRepository extends BookingHistoryRepository {
-        private final BookingEventType failOn;
-
-        FailingHistoryRepository(BookingEventType failOn) { this.failOn = failOn; }
-
-        @Override
-        public BookingEvent append(Long bookingId, BookingEventType type, Instant occurredAt, Booking before, Booking after) {
-            if (type == failOn) {
-                throw new IllegalStateException("history unavailable");
-            }
-            return super.append(bookingId, type, occurredAt, before, after);
         }
     }
 }

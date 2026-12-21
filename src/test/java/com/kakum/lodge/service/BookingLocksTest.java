@@ -1,82 +1,70 @@
 package com.kakum.lodge.service;
 
-import com.kakum.lodge.concurrency.CabinLockRegistry;
-import com.kakum.lodge.config.SeedData;
 import com.kakum.lodge.exception.NotFoundException;
-import com.kakum.lodge.repository.BookingRepository;
-import com.kakum.lodge.repository.CabinRepository;
-import org.junit.jupiter.api.BeforeEach;
+import com.kakum.lodge.support.DatabaseTest;
+import com.kakum.lodge.support.ServiceFixture;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.IllegalTransactionStateException;
 
-import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
-import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Which cabin locks each kind of booking write takes. The retry behaviour itself is covered by
- * {@link LockRetryTest}. Seed booking 2: cabin 1, 2026-12-27..29.
+ * Which rows each kind of write locks, checked from a second transaction that tries to lock the same rows
+ * without waiting. Seed: booking 1 in cabin 2, booking 2 in cabin 1.
  */
+@DatabaseTest
 class BookingLocksTest {
 
-    private final BookingRepository bookings = new BookingRepository();
-    private final RecordingLockRegistry registry = new RecordingLockRegistry();
-    private final BookingLocks locks = new BookingLocks(bookings, registry);
+    @Autowired
+    private ServiceFixture fx;
+    @Autowired
+    private BookingLocks locks;
 
-    @BeforeEach
-    void seed() {
-        new SeedData(new CabinRepository(), bookings, new BookingPriceCalculator(new FlatNightlyRate())).load();
+    @Test
+    void aNewBookingHoldsItsCabinsRowLockWhileWriting() {
+        List<Boolean> locked = fx.newTransaction.execute(status -> locks.forNewBooking(3L, () -> List.of(
+                fx.isRowLockedElsewhere("cabin", 3), fx.isRowLockedElsewhere("cabin", 1))));
+
+        assertThat(locked).containsExactly(true, false);
+        assertThat(fx.isRowLockedElsewhere("cabin", 3)).as("released at commit").isFalse();
     }
 
     @Test
-    void aNewBookingHoldsItsCabinsLockWhileWriting() {
-        String result = locks.forNewBooking(3L, () -> "written " + registry.heldNow);
+    void aChangeLocksTheBookingAndItsCurrentCabinAndGetsTheBookingAsItIsNow() {
+        String result = fx.newTransaction.execute(status -> locks.forExistingBooking(2L, null, current ->
+                current.getId() + " in cabin " + current.getCabinId()
+                        + " booking locked=" + fx.isRowLockedElsewhere("booking", 2)
+                        + " cabin1 locked=" + fx.isRowLockedElsewhere("cabin", 1)
+                        + " cabin2 locked=" + fx.isRowLockedElsewhere("cabin", 2)));
 
-        assertThat(result).isEqualTo("written [3]");
-        assertThat(registry.heldNow).isNull();   // released afterwards
+        assertThat(result).isEqualTo("2 in cabin 1 booking locked=true cabin1 locked=true cabin2 locked=false");
     }
 
     @Test
-    void aChangeHoldsTheCurrentCabinsLockAndGetsTheBookingAsItIsUnderTheLock() {
-        String result = locks.forExistingBooking(2L, null, current -> current.getId() + " in " + registry.heldNow);
+    void aMoveLocksBothTheCurrentAndTheTargetCabins() {
+        List<Boolean> locked = fx.newTransaction.execute(status -> locks.forExistingBooking(2L, 3L, current -> List.of(
+                fx.isRowLockedElsewhere("cabin", 1), fx.isRowLockedElsewhere("cabin", 3), fx.isRowLockedElsewhere("cabin", 2))));
 
-        assertThat(result).isEqualTo("2 in [1]");
+        assertThat(locked).containsExactly(true, true, false);
     }
 
     @Test
-    void aMoveHoldsBothTheCurrentAndTheTargetCabinsLocks() {
-        locks.forExistingBooking(2L, 3L, current -> Boolean.TRUE);
-
-        assertThat(registry.requested).containsExactly(List.of(1L, 3L));
-    }
-
-    @Test
-    void anUnknownBookingIs404AndTakesNoLock() {
-        assertThatThrownBy(() -> locks.forExistingBooking(99L, null, current -> Boolean.TRUE))
+    void anUnknownBookingIs404AndLocksNoCabin() {
+        assertThatThrownBy(() -> fx.newTransaction.execute(status ->
+                locks.forExistingBooking(99L, 1L, current -> Boolean.TRUE)))
                 .isInstanceOf(NotFoundException.class)
                 .hasMessage("Booking 99 not found");
-        assertThat(registry.requested).isEmpty();
     }
 
-    /** Records the cabin ids asked for, and which ones are held while the action runs. */
-    private static final class RecordingLockRegistry extends CabinLockRegistry {
-        private final List<List<Long>> requested = new ArrayList<>();
-        private List<Long> heldNow;
-
-        @Override
-        public <T> T withCabinLocks(Collection<Long> cabinIds, Supplier<T> action) {
-            requested.add(List.copyOf(cabinIds));
-            return super.withCabinLocks(cabinIds, () -> {
-                heldNow = List.copyOf(cabinIds);
-                try {
-                    return action.get();
-                } finally {
-                    heldNow = null;
-                }
-            });
-        }
+    @Test
+    void refusesToRunOutsideATransactionBecauseTheLocksWouldBeReleasedAtOnce() {
+        assertThatThrownBy(() -> locks.forNewBooking(3L, () -> Boolean.TRUE))
+                .isInstanceOf(IllegalTransactionStateException.class);
+        assertThatThrownBy(() -> locks.forExistingBooking(1L, null, current -> Boolean.TRUE))
+                .isInstanceOf(IllegalTransactionStateException.class);
     }
 }

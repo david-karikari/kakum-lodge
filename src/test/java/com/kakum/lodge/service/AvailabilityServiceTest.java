@@ -3,7 +3,9 @@ package com.kakum.lodge.service;
 import com.kakum.lodge.dto.BookingResponse;
 import com.kakum.lodge.dto.CabinAvailabilityResponse;
 import com.kakum.lodge.exception.BadRequestException;
+import com.kakum.lodge.support.DatabaseTest;
 import com.kakum.lodge.support.ServiceFixture;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -18,13 +20,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * Availability search. Seeds: cabin 1 Canopy (sleeps 2, 650.00), cabin 2 Riverside (4, 900.00),
  * cabin 3 Forest Family (6, 1200.00); booking 1 holds cabin 2 for 2026-12-20..23, booking 2 cabin 1 for 2026-12-27..29.
  */
+@DatabaseTest
 class AvailabilityServiceTest {
 
-    private final ServiceFixture fx = new ServiceFixture();
-    private final AvailabilityService availability = fx.availabilityService;
+    @Autowired
+    private ServiceFixture fx;
 
     private List<CabinAvailabilityResponse> search(String checkIn, String checkOut, int guests) {
-        return availability.findAvailable(LocalDate.parse(checkIn), LocalDate.parse(checkOut), guests);
+        return fx.availabilityService.findAvailable(LocalDate.parse(checkIn), LocalDate.parse(checkOut), guests);
     }
 
     @Test

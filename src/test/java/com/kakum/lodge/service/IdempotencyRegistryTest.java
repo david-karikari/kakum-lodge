@@ -5,12 +5,15 @@ import com.kakum.lodge.dto.BookingResponse;
 import com.kakum.lodge.exception.BadRequestException;
 import com.kakum.lodge.exception.ConflictException;
 import com.kakum.lodge.exception.NotFoundException;
+import com.kakum.lodge.support.DatabaseTest;
 import com.kakum.lodge.support.MutableClock;
+import com.kakum.lodge.support.ServiceFixture;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 
 import java.math.BigDecimal;
 import java.time.Duration;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -25,13 +28,27 @@ import java.util.function.Supplier;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+/** The registry against the {@code idempotency_key} table; the creator stands in for booking creation. */
+@DatabaseTest
 class IdempotencyRegistryTest {
 
-    private static final Duration TTL = Duration.ofHours(24);
+    private static final Duration TTL = Duration.ofHours(24);   // lodge.idempotency.ttl in the test settings
 
-    private final MutableClock clock = new MutableClock(Instant.parse("2026-12-20T08:00:00Z"));
-    private final IdempotencyRegistry registry = new IdempotencyRegistry(clock, TTL);
+    @Autowired
+    private ServiceFixture fx;
+    @Autowired
+    private IdempotencyRegistry registry;
+    private MutableClock clock;
     private final AtomicInteger creations = new AtomicInteger();
+
+    @BeforeEach
+    void useTheTestClock() {
+        clock = fx.clock;
+    }
+
+    private int size() {
+        return fx.jdbc.sql("SELECT count(*) FROM idempotency_key").query(Integer.class).single();
+    }
 
     private final BookingRequest request = new BookingRequest(3L,
             LocalDate.of(2027, 1, 8), LocalDate.of(2027, 1, 11), 5, "Nana Asante", "0277001122");
@@ -88,7 +105,7 @@ class IdempotencyRegistryTest {
             throw new NotFoundException("Cabin 3 not found");
         })).isInstanceOf(NotFoundException.class);
 
-        assertThat(registry.size()).isZero();
+        assertThat(size()).isZero();
         BookingCreation retry = registry.createOnce("key-1", request, creator);
         assertThat(retry.replayed()).isFalse();
         assertThat(creations).hasValue(1);
@@ -114,16 +131,16 @@ class IdempotencyRegistryTest {
         clock.advance(TTL);
         registry.createOnce("new", request, creator);
 
-        assertThat(registry.size()).isEqualTo(1);
+        assertThat(size()).isEqualTo(1);
     }
 
     @Test
     void refusesANonPositiveTtlBecauseItWouldSilentlyDisableReplay() {
-        assertThatThrownBy(() -> new IdempotencyRegistry(clock, Duration.ZERO))
+        assertThatThrownBy(() -> new IdempotencyRegistry(fx.jdbc, clock, Duration.ZERO))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new IdempotencyRegistry(clock, Duration.ofSeconds(-1)))
+        assertThatThrownBy(() -> new IdempotencyRegistry(fx.jdbc, clock, Duration.ofSeconds(-1)))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new IdempotencyRegistry(clock, null))
+        assertThatThrownBy(() -> new IdempotencyRegistry(fx.jdbc, clock, null))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -137,6 +154,17 @@ class IdempotencyRegistryTest {
 
         IdempotencyRegistry.validateKey("k".repeat(255));
         assertThat(registry.createOnce("k".repeat(255), request, creator).replayed()).isFalse();
+    }
+
+    @Test
+    void keysSurviveARestartBecauseTheyAreStoredInTheDatabase() {
+        registry.createOnce("key-1", request, creator);
+        IdempotencyRegistry afterRestart = new IdempotencyRegistry(fx.jdbc, clock, TTL);
+
+        BookingCreation replay = fx.newTransaction.execute(status -> afterRestart.createOnce("key-1", request, creator));
+
+        assertThat(replay.replayed()).isTrue();
+        assertThat(creations).hasValue(1);
     }
 
     @Test

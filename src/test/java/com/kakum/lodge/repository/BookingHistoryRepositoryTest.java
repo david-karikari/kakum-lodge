@@ -3,7 +3,9 @@ package com.kakum.lodge.repository;
 import com.kakum.lodge.model.Booking;
 import com.kakum.lodge.model.BookingEvent;
 import com.kakum.lodge.model.BookingEventType;
+import com.kakum.lodge.support.DatabaseTest;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -15,7 +17,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
-import java.util.stream.LongStream;
 
 import static com.kakum.lodge.model.BookingEventType.CANCELLED;
 import static com.kakum.lodge.model.BookingEventType.CREATED;
@@ -23,9 +24,11 @@ import static com.kakum.lodge.model.BookingEventType.UPDATED;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+@DatabaseTest
 class BookingHistoryRepositoryTest {
 
-    private final BookingHistoryRepository repository = new BookingHistoryRepository();
+    @Autowired
+    private BookingHistoryRepository repository;
     private final Instant t0 = Instant.parse("2026-12-20T08:00:00Z");
 
     private static Booking booking(int guests) {
@@ -45,8 +48,9 @@ class BookingHistoryRepositoryTest {
 
         assertThat(events).extracting(BookingEvent::type).containsExactly(CREATED, UPDATED, CANCELLED);
         assertThat(events).extracting(BookingEvent::eventId).isSorted().doesNotHaveDuplicates();
-        assertThat(events.get(1).before()).isSameAs(v1);
-        assertThat(events.get(1).after()).isSameAs(v2);
+        assertThat(events.get(1).before()).isEqualTo(v1);   // snapshots come back exactly as stored
+        assertThat(events.get(1).after()).isEqualTo(v2);
+        assertThat(events.get(1).after().getTotalPrice()).isEqualTo(new BigDecimal("1300.00"));
         assertThat(events.get(2).after()).isNull();
         assertThat(events.get(0).occurredAt()).isEqualTo(t0);
     }
@@ -103,7 +107,7 @@ class BookingHistoryRepositoryTest {
     }
 
     @Test
-    void concurrentAppendsToDifferentBookingsGetUniqueIdsWithNoGaps() throws Exception {
+    void concurrentAppendsToDifferentBookingsGetUniqueIdsAndAreAllKept() throws Exception {
         ExecutorService executor = Executors.newFixedThreadPool(8);
         try {
             CountDownLatch start = new CountDownLatch(1);
@@ -123,7 +127,7 @@ class BookingHistoryRepositoryTest {
                     .map(BookingEvent::eventId)
                     .sorted()
                     .toList();
-            assertThat(ids).containsExactlyElementsOf(LongStream.rangeClosed(1, 400).boxed().toList());
+            assertThat(ids).hasSize(400).doesNotHaveDuplicates();
         } finally {
             executor.shutdownNow();
             assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();

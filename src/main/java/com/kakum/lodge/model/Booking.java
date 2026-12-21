@@ -2,6 +2,7 @@ package com.kakum.lodge.model;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Objects;
 
 /**
  * An active booking. Immutable: a change produces a new instance, so an instance can be kept
@@ -50,6 +51,27 @@ public class Booking {
      */
     public boolean overlaps(LocalDate otherCheckIn, LocalDate otherCheckOut) {
         return checkIn.isBefore(otherCheckOut) && otherCheckIn.isBefore(checkOut);
+    }
+
+    /** Value equality: two instances with the same fields are the same booking version (used by tests and snapshots). */
+    @Override
+    public boolean equals(Object other) {
+        if (this == other) {
+            return true;
+        }
+        if (!(other instanceof Booking b)) {
+            return false;
+        }
+        return guests == b.guests && Objects.equals(id, b.id) && Objects.equals(cabinId, b.cabinId)
+                && Objects.equals(checkIn, b.checkIn) && Objects.equals(checkOut, b.checkOut)
+                && Objects.equals(guestName, b.guestName) && Objects.equals(phone, b.phone)
+                && (totalPrice == null ? b.totalPrice == null : b.totalPrice != null && totalPrice.compareTo(b.totalPrice) == 0);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(id, cabinId, checkIn, checkOut, guests, guestName, phone,
+                totalPrice == null ? null : totalPrice.stripTrailingZeros());
     }
 
     /** Whether a new request changes the stay itself (cabin or dates), which requires re-pricing. */

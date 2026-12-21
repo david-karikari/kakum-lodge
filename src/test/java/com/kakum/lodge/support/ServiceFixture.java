@@ -1,6 +1,5 @@
 package com.kakum.lodge.support;
 
-import com.kakum.lodge.concurrency.CabinLockRegistry;
 import com.kakum.lodge.config.SeedData;
 import com.kakum.lodge.dto.BookingRequest;
 import com.kakum.lodge.repository.BookingHistoryRepository;
@@ -8,53 +7,95 @@ import com.kakum.lodge.repository.BookingRepository;
 import com.kakum.lodge.repository.CabinRepository;
 import com.kakum.lodge.service.AvailabilityService;
 import com.kakum.lodge.service.BookingLocks;
-import com.kakum.lodge.service.BookingPriceCalculator;
-import com.kakum.lodge.service.FlatNightlyRate;
 import com.kakum.lodge.service.BookingService;
 import com.kakum.lodge.service.CabinService;
 import com.kakum.lodge.service.IdempotencyRegistry;
+import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
-import java.time.Duration;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDate;
 
 /**
- * The real services and repositories wired by hand, with fresh seed data (loaded by the real {@link SeedData})
- * and a controllable clock.
- * Lets service and concurrency tests run without a Spring context, so they can repeat many rounds cheaply.
- * Seed data: cabins 1 Canopy (sleeps 2, 650.00), 2 Riverside (4, 900.00), 3 Forest Family (6, 1200.00);
- * bookings 1 (cabin 2, 2026-12-20..23) and 2 (cabin 1, 2026-12-27..29).
+ * The real, database-backed services and repositories of a {@link DatabaseTest}, in one place. Seed state
+ * after {@link #reset()}: cabins 1 Canopy (sleeps 2, 650.00), 2 Riverside (4, 900.00), 3 Forest Family
+ * (6, 1200.00); booking 1 in cabin 2 from 2026-12-20 to 2026-12-23 for 3 guests, booking 2 in cabin 1 from
+ * 2026-12-27 to 2026-12-29 for 2 guests; no history and no idempotency keys; the clock at {@link #START}.
  */
 public class ServiceFixture {
 
-    public final MutableClock clock = new MutableClock(Instant.parse("2026-12-20T08:00:00Z"));
-    public final CabinRepository cabins = new CabinRepository();
+    public static final Instant START = Instant.parse("2026-12-20T08:00:00Z");
+
+    /** PostgreSQL's SQLSTATE when {@code NOWAIT} finds the row locked. */
+    private static final String LOCK_NOT_AVAILABLE = "55P03";
+
+    public final MutableClock clock;
+    public final CabinRepository cabins;
     public final BookingRepository bookings;
     public final BookingHistoryRepository history;
-    public final CabinLockRegistry locks;
-    public final IdempotencyRegistry idempotency = new IdempotencyRegistry(clock, Duration.ofHours(24));
+    public final BookingLocks locks;
+    public final IdempotencyRegistry idempotency;
     public final BookingService bookingService;
     public final CabinService cabinService;
     public final AvailabilityService availabilityService;
+    public final JdbcClient jdbc;
+    /** Runs code in a transaction of its own, on its own connection, even when called inside another one. */
+    public final TransactionTemplate newTransaction;
+    private final SeedData seedData;
 
-    public ServiceFixture() {
-        this(new BookingHistoryRepository());
-    }
-
-    public ServiceFixture(BookingHistoryRepository history) {
-        this(new BookingRepository(), history, new CabinLockRegistry());
-    }
-
-    /** Lets a test substitute a component, e.g. one that fails or simulates a concurrent change. */
-    public ServiceFixture(BookingRepository bookings, BookingHistoryRepository history, CabinLockRegistry locks) {
+    public ServiceFixture(MutableClock clock, CabinRepository cabins, BookingRepository bookings,
+                          BookingHistoryRepository history, BookingLocks locks, IdempotencyRegistry idempotency,
+                          BookingService bookingService, CabinService cabinService,
+                          AvailabilityService availabilityService, JdbcClient jdbc,
+                          PlatformTransactionManager transactionManager, SeedData seedData) {
+        this.clock = clock;
+        this.cabins = cabins;
         this.bookings = bookings;
         this.history = history;
         this.locks = locks;
-        new SeedData(cabins, bookings, new BookingPriceCalculator(new FlatNightlyRate())).load();
-        this.bookingService = new BookingService(bookings, cabins, new BookingPriceCalculator(new FlatNightlyRate()), new BookingLocks(bookings, locks),
-                idempotency, history, clock);
-        this.cabinService = new CabinService(cabins, bookings, locks);
-        this.availabilityService = new AvailabilityService(cabins, bookings, new BookingPriceCalculator(new FlatNightlyRate()));
+        this.idempotency = idempotency;
+        this.bookingService = bookingService;
+        this.cabinService = cabinService;
+        this.availabilityService = availabilityService;
+        this.jdbc = jdbc;
+        this.newTransaction = new TransactionTemplate(transactionManager);
+        this.newTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.seedData = seedData;
+    }
+
+    /** Back to the seed state and the start time; for tests that repeat a race many times in one method. */
+    public void reset() {
+        clock.set(START);
+        seedData.reset();
+    }
+
+    /**
+     * Whether another transaction holds a row lock on {@code table}'s row {@code id}, found by trying to lock it
+     * without waiting from a separate transaction. {@code table} must be a fixed table name, never input.
+     */
+    public boolean isRowLockedElsewhere(String table, long id) {
+        try {
+            newTransaction.executeWithoutResult(status ->
+                    jdbc.sql("SELECT id FROM " + table + " WHERE id = ? FOR UPDATE NOWAIT").param(id).query(Long.class).optional());
+            return false;
+        } catch (DataAccessException e) {
+            if (e.getMostSpecificCause() instanceof SQLException sql && LOCK_NOT_AVAILABLE.equals(sql.getSQLState())) {
+                return true;
+            }
+            throw e;
+        }
+    }
+
+    /** Number of database sessions of this database currently waiting for a lock. */
+    public int sessionsWaitingForALock() {
+        return jdbc.sql("""
+                        SELECT count(*) FROM pg_stat_activity
+                        WHERE datname = current_database() AND wait_event_type = 'Lock'""")
+                .query(Integer.class).single();
     }
 
     public static BookingRequest request(long cabinId, String checkIn, String checkOut, int guests) {

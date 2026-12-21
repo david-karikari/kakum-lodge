@@ -7,3 +7,6 @@ target/
 .project
 .settings/
 .DS_Store
+
+# Local, machine-specific settings such as the database password (read by Spring Boot from ./config/)
+/config/

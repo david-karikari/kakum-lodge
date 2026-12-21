@@ -1,63 +1,109 @@
 package com.kakum.lodge.repository;
 
+import com.kakum.lodge.exception.ConflictException;
 import com.kakum.lodge.model.Booking;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import java.sql.SQLException;
+import java.time.LocalDate;
 import java.util.List;
-import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentSkipListMap;
 
 /**
- * Holds active bookings only; cancelled bookings live on in the booking history.
+ * Active bookings in PostgreSQL (table {@code booking}); cancelled bookings live on in the booking history.
  * <p>
- * Bookings are kept sorted by id, and also indexed by cabin, so {@link #findByCabinId} reads only that
- * cabin's bookings instead of scanning and sorting all of them. Reads take no lock. Writes are
- * serialised, so id assignment, the store and the cabin index change together. Seed data is loaded by
+ * The table's exclusion constraint {@code booking_no_overlap} refuses two bookings of one cabin that share a
+ * night. The service checks overlaps first to give a message naming the clashing dates; if a write still breaks
+ * the constraint, it is reported here as a {@link ConflictException}. Seed data is loaded by
  * {@code config.SeedData}, not here.
  */
 @Repository
 public class BookingRepository {
 
-    private final ConcurrentSkipListMap<Long, Booking> store = new ConcurrentSkipListMap<>();
-    private final Map<Long, ConcurrentSkipListMap<Long, Booking>> byCabin = new ConcurrentHashMap<>();
-    private long lastId;
+    /** PostgreSQL's SQLSTATE for an exclusion constraint violation. */
+    private static final String EXCLUSION_VIOLATION = "23P01";
+
+    private static final String COLUMNS = "id, cabin_id, check_in, check_out, guests, guest_name, phone, total_price";
+
+    private static final RowMapper<Booking> BOOKING = (rs, row) -> new Booking(
+            rs.getLong("id"), rs.getLong("cabin_id"),
+            rs.getObject("check_in", LocalDate.class), rs.getObject("check_out", LocalDate.class),
+            rs.getInt("guests"), rs.getString("guest_name"), rs.getString("phone"), rs.getBigDecimal("total_price"));
+
+    private final JdbcClient jdbc;
+
+    public BookingRepository(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
 
     public List<Booking> findAll() {
-        return List.copyOf(store.values());
+        return jdbc.sql("SELECT " + COLUMNS + " FROM booking ORDER BY id").query(BOOKING).list();
     }
 
+    /** The cabin's bookings in id order, read through the index on {@code (cabin_id, id)}. */
     public List<Booking> findByCabinId(Long cabinId) {
-        Map<Long, Booking> bookings = byCabin.get(cabinId);
-        return bookings == null ? List.of() : List.copyOf(bookings.values());
+        return jdbc.sql("SELECT " + COLUMNS + " FROM booking WHERE cabin_id = ? ORDER BY id")
+                .param(cabinId).query(BOOKING).list();
     }
 
-    public Optional<Booking> findById(Long id) { return Optional.ofNullable(store.get(id)); }
-
-    public synchronized Booking save(Booking booking) {
-        Booking saved = booking.getId() != null ? booking : booking.withId(++lastId);
-        lastId = Math.max(lastId, saved.getId());
-        Booking previous = store.put(saved.getId(), saved);
-        byCabin.computeIfAbsent(saved.getCabinId(), id -> new ConcurrentSkipListMap<>()).put(saved.getId(), saved);
-        if (previous != null && !Objects.equals(previous.getCabinId(), saved.getCabinId())) {
-            removeFromCabinIndex(previous);
-        }
-        return saved;
+    public Optional<Booking> findById(Long id) {
+        return jdbc.sql("SELECT " + COLUMNS + " FROM booking WHERE id = ?").param(id).query(BOOKING).optional();
     }
 
-    public synchronized void deleteById(Long id) {
-        Booking removed = store.remove(id);
-        if (removed != null) {
-            removeFromCabinIndex(removed);
+    /**
+     * Reads the booking and locks its row until the current transaction ends, so it cannot be moved or cancelled
+     * by another request meanwhile. Must be called inside a transaction.
+     */
+    public Optional<Booking> lockById(Long id) {
+        return jdbc.sql("SELECT " + COLUMNS + " FROM booking WHERE id = ? FOR UPDATE").param(id).query(BOOKING).optional();
+    }
+
+    /**
+     * Inserts a booking without an id (the database assigns one) or updates the booking with the given id.
+     *
+     * @throws ConflictException if the stay shares a night with another booking of the same cabin
+     */
+    public Booking save(Booking booking) {
+        try {
+            if (booking.getId() == null) {
+                Long id = jdbc.sql("""
+                                INSERT INTO booking (cabin_id, check_in, check_out, guests, guest_name, phone, total_price)
+                                VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id""")
+                        .params(booking.getCabinId(), booking.getCheckIn(), booking.getCheckOut(), booking.getGuests(),
+                                booking.getGuestName(), booking.getPhone(), booking.getTotalPrice())
+                        .query(Long.class).single();
+                return booking.withId(id);
+            }
+            jdbc.sql("""
+                            UPDATE booking SET cabin_id = ?, check_in = ?, check_out = ?, guests = ?, guest_name = ?,
+                                               phone = ?, total_price = ?
+                            WHERE id = ?""")
+                    .params(booking.getCabinId(), booking.getCheckIn(), booking.getCheckOut(), booking.getGuests(),
+                            booking.getGuestName(), booking.getPhone(), booking.getTotalPrice(), booking.getId())
+                    .update();
+            return booking;
+        } catch (DataIntegrityViolationException e) {
+            if (isExclusionViolation(e)) {
+                throw new ConflictException("Cabin " + booking.getCabinId() + " is already booked for some of the nights from "
+                        + booking.getCheckIn() + " to " + booking.getCheckOut());
+            }
+            throw e;
         }
     }
 
-    private void removeFromCabinIndex(Booking booking) {
-        Map<Long, Booking> bookings = byCabin.get(booking.getCabinId());
-        if (bookings != null) {
-            bookings.remove(booking.getId());
+    public void deleteById(Long id) {
+        jdbc.sql("DELETE FROM booking WHERE id = ?").param(id).update();
+    }
+
+    private static boolean isExclusionViolation(Throwable e) {
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof SQLException sql && EXCLUSION_VIOLATION.equals(sql.getSQLState())) {
+                return true;
+            }
         }
+        return false;
     }
 }

@@ -15,6 +15,7 @@ import com.kakum.lodge.repository.BookingHistoryRepository;
 import com.kakum.lodge.repository.BookingRepository;
 import com.kakum.lodge.repository.CabinRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -26,9 +27,11 @@ import java.util.Objects;
 /**
  * The booking rules: dates, capacity, overlap, pricing, history and retry-safe creation.
  * <p>
- * Reads are lock-free: bookings are immutable and the repository is a concurrent map.
- * Every write runs inside {@link BookingLocks}, which holds the lock of each cabin it touches, so the
- * availability check and the write it guards cannot interleave with another write to that cabin.
+ * Reads take no locks. Every write is one database transaction: {@link BookingLocks} first locks the rows of
+ * the booking and each cabin it touches, so the availability check and the write it guards cannot interleave
+ * with another write to that cabin, on this or any other instance. The history event is written in the same
+ * transaction, so a change and its history are committed together or not at all. The database's exclusion
+ * constraint backs up the overlap check.
  */
 @Service
 public class BookingService {
@@ -62,7 +65,7 @@ public class BookingService {
 
     /**
      * The booking's history, oldest first. Works for cancelled bookings too. A booking that exists but has
-     * never changed since start-up (the seeded ones) has an empty history; an id never seen is a 404.
+     * never changed since it was seeded has an empty history; an id never seen is a 404.
      */
     public List<BookingEventResponse> history(Long id) {
         List<BookingEvent> events = history.findByBookingId(id);
@@ -76,6 +79,7 @@ public class BookingService {
      * Creates a booking. With an {@code idempotencyKey} (the optional Idempotency-Key header), a repeat of an
      * earlier successful request replays its response instead of creating another booking.
      */
+    @Transactional
     public BookingCreation create(BookingRequest request, String idempotencyKey) {
         if (idempotencyKey == null) {
             return new BookingCreation(create(request), false);
@@ -83,6 +87,7 @@ public class BookingService {
         return idempotency.createOnce(idempotencyKey, request, () -> create(request));
     }
 
+    @Transactional
     public BookingResponse create(BookingRequest request) {
         checkRequest(request);   // also guarantees we only ever lock cabins that exist
         return locks.forNewBooking(request.cabinId(), () -> {
@@ -92,12 +97,12 @@ public class BookingService {
             BigDecimal totalPrice = priceCalculator.totalFor(cabin, request.checkIn(), request.checkOut());
             Booking saved = bookings.save(new Booking(null, request.cabinId(), request.checkIn(), request.checkOut(),
                     request.guests(), request.guestName(), request.phone(), totalPrice));
-            recordOrUndo(saved.getId(), BookingEventType.CREATED, null, saved,
-                    () -> bookings.deleteById(saved.getId()));
+            record(saved.getId(), BookingEventType.CREATED, null, saved);
             return BookingMapper.toResponse(saved);
         });
     }
 
+    @Transactional
     public BookingResponse update(Long id, BookingRequest request) {
         find(id);          // unknown booking is reported before anything about the request (existing behaviour)
         checkRequest(request);
@@ -107,42 +112,32 @@ public class BookingService {
             ensureNoOverlap(request.cabinId(), request.checkIn(), request.checkOut(), id);
             Booking saved = bookings.save(new Booking(id, request.cabinId(), request.checkIn(), request.checkOut(),
                     request.guests(), request.guestName(), request.phone(), priceForUpdate(current, cabin, request)));
-            recordOrUndo(id, BookingEventType.UPDATED, current, saved, () -> bookings.save(current));
+            record(id, BookingEventType.UPDATED, current, saved);
             return BookingMapper.toResponse(saved);
         });
     }
 
     /** Cancels the booking: it leaves the active bookings, freeing its nights. */
+    @Transactional
     public void delete(Long id) {
         locks.forExistingBooking(id, null, current -> {
-            // History first: if recording fails, the booking has not been removed.
-            history.append(id, BookingEventType.CANCELLED, clock.instant(), current, null);
             bookings.deleteById(id);
+            record(id, BookingEventType.CANCELLED, current, null);
             return Boolean.TRUE;
         });
     }
 
     /**
-     * Appends the history event for a write that has just been applied. If the append fails, the write is
-     * reverted with {@code undo} and the failure propagates, so the caller never reports success without
-     * history. This is a best-effort compensation under the cabin lock, not a database transaction.
+     * Appends the history event for a write made in the same transaction. If the append fails, the exception
+     * rolls the whole transaction back, so the write is never committed without its history.
      */
-    private void recordOrUndo(Long bookingId, BookingEventType type, Booking before, Booking after, Runnable undo) {
-        try {
-            history.append(bookingId, type, clock.instant(), before, after);
-        } catch (RuntimeException e) {
-            try {
-                undo.run();
-            } catch (RuntimeException undoFailure) {
-                e.addSuppressed(undoFailure);   // keep the original cause; the undo failure travels with it
-            }
-            throw e;
-        }
+    private void record(Long bookingId, BookingEventType type, Booking before, Booking after) {
+        history.append(bookingId, type, clock.instant(), before, after);
     }
 
     /**
      * Checks that need no lock and keep the original error precedence: unknown cabin (404), then dates (400).
-     * Runs before any lock is taken, so an over-long stay never reaches pricing.
+     * Runs before any lock is taken, so an invalid request never waits for, or holds, a row lock.
      */
     private void checkRequest(BookingRequest request) {
         if (!cabins.existsById(request.cabinId())) {
@@ -161,7 +156,7 @@ public class BookingService {
     /**
      * Rejects the stay if it shares a night with another active booking of the same cabin.
      * {@code excludedBookingId} lets an update ignore the booking being updated.
-     * The message names dates only, never the other guest's details. Caller must hold the cabin's lock.
+     * The message names dates only, never the other guest's details. Caller must hold the cabin's row lock.
      */
     private void ensureNoOverlap(Long cabinId, LocalDate checkIn, LocalDate checkOut, Long excludedBookingId) {
         bookings.findByCabinId(cabinId).stream()

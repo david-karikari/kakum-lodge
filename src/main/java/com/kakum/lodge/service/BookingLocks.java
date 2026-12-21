@@ -1,75 +1,67 @@
 package com.kakum.lodge.service;
 
-import com.kakum.lodge.concurrency.CabinLockRegistry;
-import com.kakum.lodge.exception.ConflictException;
 import com.kakum.lodge.exception.NotFoundException;
 import com.kakum.lodge.model.Booking;
 import com.kakum.lodge.repository.BookingRepository;
+import com.kakum.lodge.repository.CabinRepository;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
-import java.util.Optional;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 /**
- * Decides which cabin locks a booking write needs and runs the write while holding them, so that
- * {@link BookingService} only states the booking rules.
+ * Decides which database rows a booking write must lock and locks them, so that {@link BookingService} only
+ * states the booking rules. The locks are PostgreSQL row locks ({@code SELECT … FOR UPDATE}), held until the
+ * caller's transaction commits or rolls back, so they also coordinate several application instances.
  * <ul>
- *   <li>A new booking locks its cabin.</li>
- *   <li>A change to an existing booking locks the cabin it is in now (and the target cabin, if it moves).
- *       The booking's cabin is read without a lock, so it may move before the locks are held: the
- *       booking is re-read under the locks, and if it moved, the locks are released and the attempt
- *       repeated (read-lock-recheck-retry), up to {@link #MAX_LOCK_ATTEMPTS} times, then {@code 409}.</li>
+ *   <li>A new booking locks its cabin's row.</li>
+ *   <li>A change to an existing booking first locks the booking's row, so it cannot be moved or cancelled by
+ *       anyone else, then the rows of the cabin it is in and, if it moves, of the target cabin.</li>
  * </ul>
- * Lock ordering, which prevents deadlock when two cabins are locked, is handled by {@link CabinLockRegistry}.
+ * Deadlock avoidance: cabin rows are always locked in ascending id order, and a booking row is only ever locked
+ * before cabin rows, never while holding one. If PostgreSQL still reports a deadlock or lock failure, the request
+ * is answered with {@code 409} and can be retried.
+ * <p>
+ * Every method requires an active transaction ({@link Propagation#MANDATORY}): without one, the locks would be
+ * released as soon as they were taken.
  */
 @Component
 public class BookingLocks {
 
-    /** How often a change retries when the booking moved to another cabin while it waited for locks. */
-    public static final int MAX_LOCK_ATTEMPTS = 10;
-
     private final BookingRepository bookings;
-    private final CabinLockRegistry cabinLocks;
+    private final CabinRepository cabins;
 
-    public BookingLocks(BookingRepository bookings, CabinLockRegistry cabinLocks) {
+    public BookingLocks(BookingRepository bookings, CabinRepository cabins) {
         this.bookings = bookings;
-        this.cabinLocks = cabinLocks;
+        this.cabins = cabins;
     }
 
-    /** Runs {@code write} holding the lock of the cabin a new booking is for. The cabin must exist. */
+    /** Locks the cabin a new booking is for, then runs {@code write}. A cabin deleted meanwhile is a 404 in {@code write}. */
+    @Transactional(propagation = Propagation.MANDATORY)
     public <T> T forNewBooking(Long cabinId, Supplier<T> write) {
-        return cabinLocks.withCabinLock(cabinId, write);
+        cabins.lockById(cabinId);
+        return write.get();
     }
 
     /**
-     * Runs {@code write} holding the lock of the booking's current cabin and, when {@code targetCabinId} is
-     * not {@code null}, of the target cabin too. {@code write} receives the booking as it is under those
-     * locks and must not return {@code null}.
+     * Locks the booking, then its current cabin and, when {@code targetCabinId} is not {@code null}, the target
+     * cabin, and runs {@code write} with the booking as it is under those locks.
      *
-     * @throws NotFoundException if the booking does not exist, or was cancelled while waiting
-     * @throws ConflictException if the booking kept moving for {@link #MAX_LOCK_ATTEMPTS} attempts
+     * @throws NotFoundException if the booking does not exist, or was cancelled before its lock was granted
      */
+    @Transactional(propagation = Propagation.MANDATORY)
     public <T> T forExistingBooking(Long bookingId, Long targetCabinId, Function<Booking, T> write) {
-        for (int attempt = 1; attempt <= MAX_LOCK_ATTEMPTS; attempt++) {
-            Long currentCabinId = find(bookingId).getCabinId();
-            List<Long> cabinIds = targetCabinId == null ? List.of(currentCabinId) : List.of(currentCabinId, targetCabinId);
-            Optional<T> result = cabinLocks.withCabinLocks(cabinIds, () -> {
-                Booking locked = find(bookingId);   // 404 if it was cancelled while we waited
-                if (!locked.getCabinId().equals(currentCabinId)) {
-                    return Optional.empty();        // moved: wrong locks, retry
-                }
-                return Optional.of(write.apply(locked));
-            });
-            if (result.isPresent()) {
-                return result.get();
-            }
-        }
-        throw new ConflictException("Booking " + bookingId + " is being changed by another request; please retry");
-    }
-
-    private Booking find(Long id) {
-        return bookings.findById(id).orElseThrow(() -> new NotFoundException("Booking " + id + " not found"));
+        Booking current = bookings.lockById(bookingId)
+                .orElseThrow(() -> new NotFoundException("Booking " + bookingId + " not found"));
+        Stream.of(current.getCabinId(), targetCabinId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .sorted()
+                .forEach(cabins::lockById);
+        return write.apply(current);
     }
 }
