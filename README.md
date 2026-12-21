@@ -171,6 +171,4 @@ tests do not cover is listed in [docs/TESTING_GUIDE.md](docs/TESTING_GUIDE.md#8-
 | [docs/API_DESIGN.md](docs/API_DESIGN.md) | Phase 1 design and approved decisions |
 | [docs/EXISTING_SYSTEM_ASSESSMENT.md](docs/EXISTING_SYSTEM_ASSESSMENT.md) | Phase 0 assessment of the starter project |
 
-## What to hand in
 
-See the lab brief. You will talk through your work in a live review.
