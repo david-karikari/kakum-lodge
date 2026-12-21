@@ -23,17 +23,15 @@ class SeedDataTest {
     @Autowired
     private ServiceFixture fx;
     @Autowired
-    private SeedData seedData;
-    @Autowired
     private BookingPriceCalculator priceCalculator;
     @Autowired
     private PlatformTransactionManager transactionManager;
 
     @Test
-    void resetLoadsTheThreeCabinsAndTwoPricedBookingsWithIdsFromOne() {
+    void loadsTheThreeCabinsAndTwoPricedBookingsWithIdsFromOne() {
         fx.bookingService.create(ServiceFixture.request(3, "2027-01-08", "2027-01-09", 1));
 
-        seedData.reset();
+        fx.reset();
 
         assertThat(fx.cabins.findAll()).extracting(Cabin::getId, Cabin::getName, Cabin::getSleeps)
                 .containsExactly(

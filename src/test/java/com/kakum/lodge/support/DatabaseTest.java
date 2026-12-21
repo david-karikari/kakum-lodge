@@ -9,9 +9,8 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * A test of services and repositories against the test database, without the web layer. Provides an injectable
- * {@link ServiceFixture} and a {@link MutableClock} in place of the system clock. The database is wiped and
- * re-seeded before every test method (see {@link ResetDatabaseListener}).
+ * Services and repositories against the test database, without the web layer, with a {@link ServiceFixture} and a
+ * {@link MutableClock}. {@link ResetDatabaseListener} re-seeds the database before every test method.
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)

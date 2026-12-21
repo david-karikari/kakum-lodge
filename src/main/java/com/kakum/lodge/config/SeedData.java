@@ -22,26 +22,15 @@ import java.time.LocalDate;
 import java.util.List;
 
 /**
- * Loads the demo cabins and bookings from {@value #RESOURCE} on the classpath at start-up, so seed values
- * live in a data file rather than in the code. Cabins are stored first, then the bookings, each priced with
- * the real {@link BookingPriceCalculator} so seed prices follow the same rule as any other booking.
- * <p>
- * What happens at start-up depends on {@code lodge.seed.mode}:
- * <ul>
- *   <li>{@link Mode#IF_EMPTY} (default): loads the seed only if there are no cabins, so a restart keeps
- *       whatever is in the database.</li>
- *   <li>{@link Mode#RESET}: deletes all data, restarts the ids and loads the seed (cabins 1, 2, 3, bookings
- *       1, 2). The tests use this on their own database; never use it on real data.</li>
- *   <li>{@link Mode#NONE}: loads nothing.</li>
- * </ul>
+ * Loads the demo data from {@value #RESOURCE}, pricing each booking with the real calculator.
+ * {@code lodge.seed.mode}: {@code if-empty} (default) seeds only a database without cabins; {@code none} never seeds.
  */
 @Component
 public class SeedData implements ApplicationRunner {
 
     static final String RESOURCE = "seed-data.json";
 
-    /** Start-up behaviour, set by {@code lodge.seed.mode} ({@code if-empty}, {@code reset} or {@code none}). */
-    public enum Mode { IF_EMPTY, RESET, NONE }
+    public enum Mode { IF_EMPTY, NONE }
 
     private final CabinRepository cabins;
     private final BookingRepository bookings;
@@ -63,29 +52,18 @@ public class SeedData implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
-        switch (mode) {
-            case IF_EMPTY -> transaction.executeWithoutResult(status -> {
-                // Serialises start-up seeding between instances sharing one database.
+        if (mode == Mode.IF_EMPTY) {
+            transaction.executeWithoutResult(status -> {
+                // Instances starting together against one database seed it once.
                 jdbc.sql("LOCK TABLE cabin IN EXCLUSIVE MODE").update();
                 if (cabins.findAll().isEmpty()) {
                     load();
                 }
             });
-            case RESET -> reset();
-            case NONE -> { }
         }
     }
 
-    /** Deletes every cabin, booking, history event and idempotency key, restarts the ids and loads the seed. */
-    public void reset() {
-        transaction.executeWithoutResult(status -> {
-            jdbc.sql("TRUNCATE booking_event, idempotency_key, booking, cabin RESTART IDENTITY").update();
-            load();
-        });
-    }
-
-    /** Stores the seed cabins and bookings. Fails start-up if the file is missing or refers to an unknown cabin. */
-    void load() {
+    public void load() {
         Seed seed = read();
         for (SeedCabin c : seed.cabins()) {
             cabins.save(new Cabin(null, c.name(), c.sleeps(), c.nightlyRate()));

@@ -30,7 +30,6 @@ public class ServiceFixture {
 
     public static final Instant START = Instant.parse("2026-12-20T08:00:00Z");
 
-    /** PostgreSQL's SQLSTATE when {@code NOWAIT} finds the row locked. */
     private static final String LOCK_NOT_AVAILABLE = "55P03";
 
     public final MutableClock clock;
@@ -45,6 +44,7 @@ public class ServiceFixture {
     public final JdbcClient jdbc;
     /** Runs code in a transaction of its own, on its own connection, even when called inside another one. */
     public final TransactionTemplate newTransaction;
+    private final PlatformTransactionManager transactionManager;
     private final SeedData seedData;
 
     public ServiceFixture(MutableClock clock, CabinRepository cabins, BookingRepository bookings,
@@ -64,13 +64,14 @@ public class ServiceFixture {
         this.jdbc = jdbc;
         this.newTransaction = new TransactionTemplate(transactionManager);
         this.newTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.transactionManager = transactionManager;
         this.seedData = seedData;
     }
 
-    /** Back to the seed state and the start time; for tests that repeat a race many times in one method. */
+    /** For tests that repeat a race many times in one method. */
     public void reset() {
         clock.set(START);
-        seedData.reset();
+        ResetDatabaseListener.resetDatabase(jdbc, transactionManager, seedData);
     }
 
     /**

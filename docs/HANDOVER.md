@@ -64,7 +64,7 @@ The schema is `src/main/resources/db/migration/V1__create_schema.sql`.
 | `repository/BookingHistoryRepository` | `append` (one row in `booking_event`, before/after snapshots as JSONB) and `findByBookingId`. No update or delete. No foreign key to `booking`, so a cancelled booking keeps its history. |
 | `service/CabinService` | Cabin CRUD. `update` and `delete` lock the cabin's row first, the same lock booking writes take. `update` returns 409 if `sleeps` would drop below an existing booking's guests; `delete` returns 409 while the cabin has active bookings. |
 | `service/StayDates` | `check(in, out)`: check-out after check-in, at most `MAX_NIGHTS = 365` nights (400). Shared by bookings and availability search. |
-| `config/SeedData` | Loads the demo cabins and bookings from `seed-data.json`, priced with `BookingPriceCalculator`. `lodge.seed.mode`: `if-empty` (default) seeds only an empty database, under a table lock so two instances starting together seed once; `reset` truncates all tables, restarts the ids and reseeds (tests only); `none` loads nothing. |
+| `config/SeedData` | Loads the demo cabins and bookings from `seed-data.json`, priced with `BookingPriceCalculator`. `lodge.seed.mode`: `if-empty` (default) seeds only an empty database, under a table lock so two instances starting together seed once; `none` loads nothing. |
 | `service/AvailabilityService` | `findAvailable(in, out, guests)`: the same date checks as a booking (`StayDates.check`), then the cabins that sleep enough guests and have no overlapping booking, priced with `BookingPriceCalculator`, cheapest first. Read-only and lock-free (a snapshot). |
 | `web/GlobalExceptionHandler` | Maps the three business exceptions, Bean Validation, malformed JSON, path/query type errors and missing query parameters to `ApiError`, and also 405 (with `Allow`), 415 (with `Accept`), 406, unknown URLs (404), a database lock failure or deadlock (`PessimisticLockingFailureException` → 409 "The request clashed with another change; please retry") and unexpected exceptions (generic 500, logged with the stack trace). |
 
@@ -119,10 +119,10 @@ Any write can also get 409 "The request clashed with another change; please retr
 | `spring.datasource.username` | `kakum_lodge` | Override with `SPRING_DATASOURCE_USERNAME`. |
 | `spring.datasource.password` | not in the repository | Set in the git-ignored `config/application.properties` in the project folder (read automatically by Spring Boot), or with `SPRING_DATASOURCE_PASSWORD`. |
 | `spring.flyway.locations` | `classpath:db/migration` | Flyway applies the migrations at start-up; the schema is never created by hand. |
-| `lodge.seed.mode` | `if-empty` | `if-empty`, `reset` (wipes all data; tests only) or `none`. |
+| `lodge.seed.mode` | `if-empty` | `if-empty` or `none`. |
 | `lodge.idempotency.ttl` | `PT24H` | ISO-8601 duration. It must be positive, or startup fails. |
 
-The tests layer `src/test/resources/config/application.properties` on top: database `kakum_lodge_test`, `lodge.seed.mode=reset`, a small connection pool (minimum idle 1, maximum 10) and `synchronous_commit = off` on test connections only.
+The tests layer `src/test/resources/config/application.properties` on top: database `kakum_lodge_test`, `lodge.seed.mode=none` with `lodge.test.reset-database=true` (the test listener reseeds before each test), a small connection pool (minimum idle 1, maximum 10) and `synchronous_commit = off` on test connections only.
 
 Constants in code: `StayDates.MAX_NIGHTS = 365`, `IdempotencyRegistry.MAX_KEY_LENGTH = 255`.
 

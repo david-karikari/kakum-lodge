@@ -31,7 +31,7 @@ The first build kept all data in memory and coordinated writes with locks inside
 | 19 | How much input is accepted? | Names ≤ 100; phone ≤ 30 characters of digits and separators; rates > 0 in whole cents, always shown with 2 decimals; every missing field reported at once | Bounded storage, no free text, correct money; 400 names the field |
 | 20 | Which content types? | `application/json` only, declared on every endpoint | The documented contract is the only accepted one |
 | 21 | Where is data stored? | PostgreSQL through Spring JDBC `JdbcClient`, schema by Flyway | Durable, multi-instance safe; keeps the immutable model and the repository API |
-| 22 | How is seed data loaded now that data persists? | `lodge.seed.mode`: `if-empty` (default), `reset` (tests), `none` | A restart keeps the data; tests start from a known state |
+| 22 | How is seed data loaded now that data persists? | `lodge.seed.mode`: `if-empty` (default), `none`; tests reseed before every test method | A restart keeps the data; tests start from a known state |
 | 23 | How is the API versioned? | URL path prefix `/api/v1`; the unversioned paths are removed | Visible in every URL and in OpenAPI; a breaking change gets `/api/v2` |
 
 ---
@@ -279,10 +279,10 @@ The first build kept all data in memory and coordinated writes with locks inside
 | | |
 | --- | --- |
 | **Problem** | With durable storage, loading the demo data on every start would duplicate it, but the tests still need the same known starting point (cabins 1–3, bookings 1–2) before every test. |
-| **Selected approach** | `SeedData` reads `lodge.seed.mode`. `if-empty` (default) loads the seed only when there are no cabins, inside a transaction holding `LOCK TABLE cabin IN EXCLUSIVE MODE`, so instances starting together seed once. `reset` truncates all four tables, restarts the identity ids and reloads the seed; the test settings use it, and `support/ResetDatabaseListener` calls `SeedData.reset` before every Spring test method. `none` loads nothing. |
+| **Selected approach** | `SeedData` reads `lodge.seed.mode`. `if-empty` (default) loads the seed only when there are no cabins, inside a transaction holding `LOCK TABLE cabin IN EXCLUSIVE MODE`, so instances starting together seed once. `none` loads nothing. The application has no mode that wipes data: the tests' `support/ResetDatabaseListener` truncates all four tables, restarts the ids and calls `SeedData.load` before every Spring test method, only where the test-only property `lodge.test.reset-database=true` is set. It first takes a PostgreSQL advisory lock that the test run holds until it ends, so two test runs (say, Maven and the IDE) take turns instead of wiping each other's data. |
 | **Alternatives considered** | Seed rows in a Flyway migration (would also load demo data into a real database, and tests could not reset to it); `@DirtiesContext` alone for test isolation (a new context does not clear a database); deleting test data per test (each test would have to know what it created). |
 | **Reason** | Restarts keep real data; tests get a fresh, known state cheaply. |
-| **Trade-offs** | `reset` wipes everything, so it must only ever point at the test database. Resetting before every Spring test method adds to the suite's run time. |
+| **Trade-offs** | Resetting before every Spring test method adds to the suite's run time, and a second test run waits for the first to finish. |
 | **Files** | `config/SeedData.java`, `src/main/resources/seed-data.json`, `src/test/java/com/kakum/lodge/support/ResetDatabaseListener.java`, `src/test/resources/META-INF/spring.factories`; test `SeedDataTest` |
 
 ## 23. URL path versioning: `/api/v1`

@@ -809,7 +809,7 @@ The striped key lock, `CabinLockRegistry` and the best-effort compensation in th
 | Concurrency control | Per-cabin JVM locks (§6) | One transaction per write with PostgreSQL row locks: booking row first, then cabin rows in ascending id order; no retry loop; exclusion constraint `booking_no_overlap` as a backstop; a database deadlock or lock failure is `409` | Persistence change |
 | History write failure | Best-effort undo (Phase 2 appendix) | Written in the same transaction as the change; a failure rolls both back | Persistence change |
 | Idempotency store | In memory with striped locks (§5) | `idempotency_key` table, written with the booking; same-key requests serialised by a transaction-scoped advisory lock; works across restarts and instances | Persistence change |
-| Seed data loading | Every start | `lodge.seed.mode`: `if-empty` (default), `reset` (tests only), `none` | Persistence change |
+| Seed data loading | Every start | `lodge.seed.mode`: `if-empty` (default), `none` | Persistence change |
 | API version | Unversioned `/api/...` | Every endpoint under `/api/v1`; unversioned paths return `404`; the original tests had only their URLs changed, at the project owner's decision; OpenAPI info version 1.2.0 | API versioning |
 
 Details and reasons are in `docs/IMPLEMENTATION_DECISIONS.md`.
