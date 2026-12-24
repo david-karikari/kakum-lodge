@@ -75,6 +75,27 @@ class BookingRulesApiTest {
     }
 
     @Test
+    void aDateOutsideTheYears1To9999Is400ForBookingsAndAvailability() throws Exception {
+        String[][] stays = {{"+6000000-01-01", "+6000000-01-02", "checkIn"}, {"9999-12-31", "+10000-01-01", "checkOut"},
+                {"0000-12-31", "0001-01-01", "checkIn"}};
+        for (String[] stay : stays) {
+            mockMvc.perform(post("/api/v1/bookings").contentType(MediaType.APPLICATION_JSON)
+                            .content(booking(3, stay[0], stay[1], 2, "Ama Mensah", "0241234567")))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.fields." + stay[2]).value("must be between the years 1 and 9999"));
+            mockMvc.perform(get("/api/v1/cabins/available").param("checkIn", stay[0]).param("checkOut", stay[1]))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.fields." + stay[2]).exists());
+        }
+        for (String[] stay : new String[][]{{"9999-12-30", "9999-12-31"}, {"0001-01-01", "0001-01-02"}}) {
+            mockMvc.perform(post("/api/v1/bookings").contentType(MediaType.APPLICATION_JSON)
+                            .content(booking(3, stay[0], stay[1], 2, "Ama Mensah", "0241234567")))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.checkIn").value(stay[0]));
+        }
+    }
+
+    @Test
     void aStayLongerThan365NightsIs400AndIsNotStored() throws Exception {
         mockMvc.perform(postBooking(booking(3, "2027-01-01", "2207-01-01", 2)))
                 .andExpect(status().isBadRequest())

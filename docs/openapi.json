@@ -452,7 +452,7 @@
         "parameters" : [ {
           "name" : "Idempotency-Key",
           "in" : "header",
-          "description" : "Optional client-generated key (1-255 characters, e.g. a UUID). Retries with the same key and body replay the original response for the configured time (lodge.idempotency.ttl, default 24 hours). Keys are global, not per client (there is no authentication), so generate a new random UUID for each booking attempt and reuse it only for retries of that attempt. Kept in memory: lost on restart, not shared between instances.",
+          "description" : "Optional client-generated key (1-255 characters, e.g. a UUID). Retries with the same key and body replay the original response for the configured time (lodge.idempotency.ttl, default 24 hours). Keys are global, not per client (there is no authentication), so generate a new random UUID for each booking attempt and reuse it only for retries of that attempt. Stored in the database, so a retry also works after a restart and on another instance.",
           "required" : false,
           "schema" : {
             "type" : "string"
@@ -658,7 +658,8 @@
             "description" : "At most 100 characters",
             "example" : "Treetop",
             "maxLength" : 100,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "^[^\\u0000]*$"
           },
           "sleeps" : {
             "type" : "integer",
@@ -753,7 +754,8 @@
             "description" : "At most 100 characters",
             "example" : "Ama Mensah",
             "maxLength" : 100,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "^[^\\u0000]*$"
           },
           "phone" : {
             "type" : "string",
@@ -863,13 +865,19 @@
             "format" : "date-time"
           },
           "before" : {
-            "type" : "null",
-            "$ref" : "#/components/schemas/BookingResponse",
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/BookingResponse"
+            }, {
+              "type" : "null"
+            } ],
             "description" : "The booking before the change, phone masked; null for CREATED"
           },
           "after" : {
-            "type" : "null",
-            "$ref" : "#/components/schemas/BookingResponse",
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/BookingResponse"
+            }, {
+              "type" : "null"
+            } ],
             "description" : "The booking after the change, phone masked; null for CANCELLED"
           }
         }

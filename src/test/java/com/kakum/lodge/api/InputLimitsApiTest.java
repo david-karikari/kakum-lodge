@@ -10,6 +10,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 import static com.kakum.lodge.support.BookingJson.booking;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -61,6 +62,43 @@ class InputLimitsApiTest {
         postCabin("c".repeat(101), "800.00")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fields.name").value("must be at most 100 characters"));
+    }
+
+    @Test
+    void aNullCharacterInANameIs400AndStoresNothing() throws Exception {
+        postBooking("Ama\\u0000", "0241234567")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fields.guestName").value("must not contain a null character"));
+        postCabin("Treetop\\u0000", "800.00")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fields.name").value("must not contain a null character"));
+        mockMvc.perform(get("/api/v1/bookings")).andExpect(jsonPath("$", hasSize(2)));
+        mockMvc.perform(get("/api/v1/cabins")).andExpect(jsonPath("$", hasSize(3)));
+    }
+
+    @Test
+    void aNameMayHoldAnyOtherCharacter() throws Exception {
+        postBooking("Ama\\nM\u025bnsah \ud83c\udf34", "0241234567")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.guestName").value("Ama\nM\u025bnsah \ud83c\udf34"));
+    }
+
+    @Test
+    void aDecimalInAWholeNumberFieldIs400AndStoresNothing() throws Exception {
+        String valid = booking(3, "2027-06-01", "2027-06-03", 2, "Ama Mensah", "0241234567");
+        for (String field : new String[]{"guests", "cabinId"}) {
+            String decimal = valid.replaceFirst("(\"" + field + "\"\\s*:\\s*\\d+)", "$1.7");
+            assertThat(decimal).isNotEqualTo(valid);
+            mockMvc.perform(post("/api/v1/bookings").contentType(MediaType.APPLICATION_JSON).content(decimal))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.fields." + field).value("invalid or missing value"));
+        }
+        mockMvc.perform(post("/api/v1/cabins").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Treetop\",\"sleeps\":1.9,\"nightlyRate\":800}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fields.sleeps").value("invalid or missing value"));
+        mockMvc.perform(get("/api/v1/bookings")).andExpect(jsonPath("$", hasSize(2)));
+        mockMvc.perform(get("/api/v1/cabins")).andExpect(jsonPath("$", hasSize(3)));
     }
 
     @Test

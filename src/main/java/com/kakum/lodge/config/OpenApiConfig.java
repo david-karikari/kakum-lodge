@@ -2,8 +2,14 @@ package com.kakum.lodge.config;
 
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
+import io.swagger.v3.oas.models.media.JsonSchema;
+import io.swagger.v3.oas.models.media.Schema;
+import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+
+import java.util.Map;
+import java.util.Set;
 
 @Configuration
 public class OpenApiConfig {
@@ -29,5 +35,25 @@ public class OpenApiConfig {
                         * `GET /api/v1/bookings/{id}/history` returns every change to a booking, including cancellation.
                         * A request that loses a database lock race is rejected with 409 and can be retried.
                         * Errors use the `ApiError` body."""));
+    }
+
+    /**
+     * Documents {@code before} and {@code after} as a booking or null. The {@code nullable} annotation would generate
+     * a schema that must be both at once, which no response can match.
+     */
+    @Bean
+    public OpenApiCustomizer nullableHistorySnapshots() {
+        return openApi -> {
+            @SuppressWarnings("unchecked")
+            Map<String, Schema> event = openApi.getComponents().getSchemas().get("BookingEventResponse").getProperties();
+            event.replaceAll((name, schema) -> name.equals("before") || name.equals("after") ? orNull(schema) : schema);
+        };
+    }
+
+    private static Schema<?> orNull(Schema<?> reference) {
+        return new JsonSchema()
+                .description(reference.getDescription())
+                .addAnyOfItem(new JsonSchema().$ref(reference.get$ref()))
+                .addAnyOfItem(new JsonSchema().types(Set.of("null")));
     }
 }
