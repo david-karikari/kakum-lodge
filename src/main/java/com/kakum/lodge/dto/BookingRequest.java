@@ -26,7 +26,9 @@ public record BookingRequest(
         @NotNull @Min(1) Integer guests,
         @Schema(description = "At most " + BookingRequest.MAX_GUEST_NAME_LENGTH + " characters", example = "Ama Mensah")
         @NotBlank @Size(max = BookingRequest.MAX_GUEST_NAME_LENGTH,
-                message = "must be at most " + BookingRequest.MAX_GUEST_NAME_LENGTH + " characters") String guestName,
+                message = "must be at most " + BookingRequest.MAX_GUEST_NAME_LENGTH + " characters")
+        @Pattern(regexp = BookingRequest.NO_NULL_CHARACTER, message = "must not contain a null character")
+        String guestName,
         @Schema(description = "At most " + BookingRequest.MAX_PHONE_LENGTH + " characters: digits, spaces and + ( ) - . /, "
                 + "starting with + or a digit", example = "+233 24 123 4567")
         @NotBlank @Size(max = BookingRequest.MAX_PHONE_LENGTH,
@@ -35,6 +37,8 @@ public record BookingRequest(
         String phone) {
 
     public static final int MAX_GUEST_NAME_LENGTH = 100;
+    /** PostgreSQL cannot store a null character in text. */
+    public static final String NO_NULL_CHARACTER = "^[^\\u0000]*$";
     /** Fits international formats such as "+233 (0)24 123-4567". */
     public static final int MAX_PHONE_LENGTH = 30;
     /** An optional leading +, then digits with spaces and common separators; no letters or free text. */

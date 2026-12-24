@@ -67,7 +67,7 @@ public class BookingController {
                     + "replay the original response for the configured time (lodge.idempotency.ttl, default 24 hours). "
                     + "Keys are global, not per client (there is no authentication), so generate a new random UUID for each booking "
                     + "attempt and reuse it only for retries of that attempt. "
-                    + "Kept in memory: lost on restart, not shared between instances.")
+                    + "Stored in the database, so a retry also works after a restart and on another instance.")
             @RequestHeader(name = IDEMPOTENCY_KEY_HEADER, required = false) String idempotencyKey) {
         BookingCreation creation = service.create(request, idempotencyKey);
         BookingResponse booking = creation.booking();

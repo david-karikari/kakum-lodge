@@ -28,7 +28,8 @@ On top of the starter project it adds the lab's booking rules:
 - **Agreed price.** Bookings include `nights` and `totalPrice` (each night at the cabin's rate when booked,
   `BigDecimal`). A rate change doesn't alter existing bookings. An update re-prices only if its cabin or dates
   change. Seasonal pricing is a new `NightlyRatePolicy` implementation; the calculator and booking code do not change.
-- **Validation.** Guests may not exceed the cabin's `sleeps` (`400`). A stay may be at most 365 nights (`400`).
+- **Validation.** Guests may not exceed the cabin's `sleeps` (`400`). A stay may be at most 365 nights (`400`),
+  within the years 1 to 9999 (`400`). A decimal in a whole-number field, such as `guests: 1.9`, is `400`.
   Guest and cabin names are at most 100 characters. Phone numbers are at most 30 characters of digits, spaces and
   `+ ( ) - . /`. Nightly rates must be greater than 0, in whole cents (`400`), and are always returned with two decimals
   (`800` → `800.00`). A request with missing fields gets one `400` naming every missing field.

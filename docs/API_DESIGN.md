@@ -47,7 +47,7 @@ On every endpoint: `405` (with `Allow`) for an unsupported method, `415` (with `
 | Rule | Behaviour |
 | --- | --- |
 | Overlap | Stays are half-open `[checkIn, checkOut)`; back-to-back stays are allowed. Only active bookings count, and an update ignores itself. |
-| Dates | Check-out after check-in; at most 365 nights. Past dates are accepted (deferred). |
+| Dates | Check-out after check-in; at most 365 nights; years 1 to 9999. Past dates are accepted (deferred). |
 | Capacity | `guests` ≤ the cabin's `sleeps`. |
 | Idempotency | Keys are 1–255 characters, stored in PostgreSQL with the booking for `lodge.idempotency.ttl` (default 24 h), so replay works after a restart and on any instance. Same key and equal body → replay. Same key and different body → 409. Failed requests store nothing. Concurrent requests with one key wait for the first and replay its result. Keys are global, not per client, so clients should use a fresh UUID per booking attempt. |
 | Price | Sum of each night's rate when booked, stored on the booking. A rate change never alters an existing booking. An update re-prices only if the cabin or dates change. |

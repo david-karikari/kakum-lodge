@@ -30,6 +30,8 @@ class OpenApiDocumentationTest {
                 .andExpect(jsonPath(create + ".parameters[*].name", hasItem("Idempotency-Key")))
                 .andExpect(jsonPath(create + ".parameters[?(@.name == 'Idempotency-Key')].description",
                         hasItem(containsString("Keys are global, not per client"))))
+                .andExpect(jsonPath(create + ".parameters[?(@.name == 'Idempotency-Key')].description",
+                        hasItem(containsString("Stored in the database"))))
                 .andExpect(jsonPath(create + ".requestBody.content.length()").value(1))
                 .andExpect(jsonPath(create + ".requestBody.content['application/json']").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/cabins'].get.responses['200'].content['application/json']").exists())
@@ -63,5 +65,18 @@ class OpenApiDocumentationTest {
                 .andExpect(jsonPath("$.components.schemas.BookingRequest.properties.guestName.maxLength").value(100))
                 .andExpect(jsonPath("$.components.schemas.BookingRequest.properties.phone.maxLength").value(30))
                 .andExpect(jsonPath("$.components.schemas.CabinRequest.properties.name.maxLength").value(100));
+    }
+
+    @Test
+    void documentsHistorySnapshotsAsABookingOrNull() throws Exception {
+        for (String field : new String[]{"before", "after"}) {
+            String property = "$.components.schemas.BookingEventResponse.properties." + field;
+            mockMvc.perform(get("/v3/api-docs"))
+                    .andExpect(jsonPath(property + ".anyOf[0]['$ref']").value("#/components/schemas/BookingResponse"))
+                    .andExpect(jsonPath(property + ".anyOf[1].type").value("null"))
+                    .andExpect(jsonPath(property + ".type").doesNotExist())
+                    .andExpect(jsonPath(property + "['$ref']").doesNotExist())
+                    .andExpect(jsonPath(property + ".description").exists());
+        }
     }
 }
